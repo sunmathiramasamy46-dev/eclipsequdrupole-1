@@ -396,13 +396,22 @@
     return { x, y, tx, ty, nx: -ty, ny: tx };
   }
 
+  const ION_TYPES = [
+    { name: 'cyan', color: '#38bdf8', trailRgb: '56, 189, 248', speed: 0.25, waveAmp: 0, waveFreq: 0 },
+    { name: 'violet', color: '#c084fc', trailRgb: '192, 132, 252', speed: 0.23, waveAmp: 24, waveFreq: 5.2 },
+    { name: 'amber', color: '#fbbf24', trailRgb: '251, 191, 36', speed: 0.31, waveAmp: 10, waveFreq: 3.0 },
+  ];
+
   function spawnIonParticle() {
-    const startOffset = (Math.random() - 0.5) * 8;
+    const type = ION_TYPES[Math.floor(Math.random() * ION_TYPES.length)];
+    const startOffset = (Math.random() - 0.5) * 9;
     state.ionParticles.push({
       t: 0,
-      speed: 0.26 + Math.random() * 0.06,
+      speed: type.speed + Math.random() * 0.04,
       offset: startOffset,
-      vOffset: (Math.random() - 0.5) * 14,
+      vOffset: (Math.random() - 0.5) * 16,
+      phase: Math.random() * Math.PI * 2,
+      type,
       trail: [],
     });
   }
@@ -650,11 +659,12 @@
       const qIdx = Math.min(3, Math.floor(ion.t * 4));
       const q = state.quadrupoles[qIdx];
 
-      // Quadrupole-based focusing + penumbra shadow turbulence
+      // Quadrupole-based focusing + ion pattern drift + penumbra shadow turbulence
       const focusPull = -ion.offset * (1.8 + q.alignment * 1.4 + state.ionFocus.coherence * 2.2);
       const driftPush = q.alignment < 0 ? Math.sign(ion.offset || 1) * Math.abs(q.alignment) * 18 : 0;
+      const patternDrift = ion.type.waveAmp * Math.sin(state.time * ion.type.waveFreq + ion.phase);
       const shadowDrift = shadow * Math.sin(state.time * 3.5 + i) * 16;
-      ion.vOffset += (focusPull + driftPush + shadowDrift) * dt;
+      ion.vOffset += (focusPull + driftPush + patternDrift + shadowDrift) * dt;
       ion.vOffset *= Math.exp(-(2.2 + state.ionFocus.coherence * 2.5) * dt);
       ion.offset += ion.vOffset * dt;
 
@@ -970,16 +980,18 @@
       ctx.fill();
     }
 
-    // Render glowing ion particles & blue trails
+    // Render glowing ion particles & colored animated trails
     for (const ion of state.ionParticles) {
+      const rgb = ion.type ? ion.type.trailRgb : '56, 189, 248';
+      const coreColor = ion.type ? ion.type.color : '#38bdf8';
       if (ion.trail.length > 1) {
         for (let i = 1; i < ion.trail.length; i++) {
           const prev = ion.trail[i - 1];
           const curr = ion.trail[i];
-          const alpha = (i / ion.trail.length) * 0.75;
-          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
-          ctx.lineWidth = (i / ion.trail.length) * 5;
-          ctx.shadowColor = '#2563eb';
+          const alpha = (i / ion.trail.length) * 0.8;
+          ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
+          ctx.lineWidth = (i / ion.trail.length) * 5.2;
+          ctx.shadowColor = coreColor;
           ctx.shadowBlur = 10;
           ctx.beginPath();
           ctx.moveTo(prev.x, prev.y);
@@ -990,8 +1002,8 @@
 
       const head = ion.trail[ion.trail.length - 1];
       if (head) {
-        ctx.fillStyle = '#e0f2fe';
-        ctx.shadowColor = '#38bdf8';
+        ctx.fillStyle = '#f8fafc';
+        ctx.shadowColor = coreColor;
         ctx.shadowBlur = 14;
         ctx.beginPath();
         ctx.arc(head.x, head.y, 4.5, 0, Math.PI * 2);
