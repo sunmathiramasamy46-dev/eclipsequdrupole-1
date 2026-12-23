@@ -76,6 +76,11 @@
       warning: false,
       intensity: 0,
     },
+    beam: {
+      angle: 0,
+      angularVel: 0,
+      maxAngle: 0.45,
+    },
     ionFocus: {
       coherence: 0.5,
       netPolarity: 0,
@@ -342,13 +347,17 @@
         ? 'Observatory Awakening'
         : levelNumber === 2
           ? 'Shifting Shadows'
-          : 'Ion Storm';
+          : levelNumber === 3
+            ? 'Ion Storm'
+            : 'Crystal Balance';
     state.level.phase = 'playing';
-    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : levelNumber === 3 ? 18 : 22;
+    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : levelNumber === 3 ? 18 : 16;
     state.level.crystalStability = 100;
     state.level.elapsedTime = 0;
     state.level.timeLimit = levelNumber === 3 ? 75 : 0;
     state.level.score = 0;
+    state.beam.angle = levelNumber === 4 ? 0.06 : 0;
+    state.beam.angularVel = 0;
 
     state.ionParticles = [];
     state.ionFeedback = [];
@@ -656,6 +665,29 @@
       state.storm.warning = st >= state.storm.period - state.storm.warningLead;
       const targetIntensity = state.storm.active ? 1 : 0;
       state.storm.intensity += (targetIntensity - state.storm.intensity) * Math.min(1, dt * 3);
+
+      // Level 4: Crystal Balance tilting beam physics
+      if (state.level.number === 4) {
+        const b = state.beam;
+        const gravityTorque = Math.sin(b.angle) * 0.65;
+        const ambientTorque = Math.sin(state.time * 0.75) * 0.14;
+        let playerTorque = 0;
+        if (keys.has('KeyA') || keys.has('ArrowLeft')) playerTorque -= 1.35;
+        if (keys.has('KeyD') || keys.has('ArrowRight')) playerTorque += 1.35;
+        const quadTorque = state.ionFocus.netPolarity * 0.45;
+
+        b.angularVel += (gravityTorque + ambientTorque + playerTorque + quadTorque) * dt;
+        b.angularVel *= Math.exp(-2.8 * dt);
+        b.angle += b.angularVel * dt;
+
+        if (b.angle > b.maxAngle) {
+          b.angle = b.maxAngle;
+          b.angularVel = Math.min(0, b.angularVel);
+        } else if (b.angle < -b.maxAngle) {
+          b.angle = -b.maxAngle;
+          b.angularVel = Math.max(0, b.angularVel);
+        }
+      }
     }
 
     // Update solar penumbra & available energy
@@ -1302,7 +1334,7 @@
     const cx = viewport.width * 0.5;
     const cy = viewport.height * 0.46;
     const beamLength = Math.min(260, viewport.width * 0.34);
-    const tiltAngle = Math.sin(state.time * 0.85) * 0.14;
+    const tiltAngle = state.level.number === 4 ? state.beam.angle : Math.sin(state.time * 0.85) * 0.14;
 
     ctx.save();
     ctx.translate(cx, cy);
