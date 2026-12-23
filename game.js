@@ -67,6 +67,7 @@
     ionStats: {
       passed: 0,
       missed: 0,
+      byColor: { cyan: 0, violet: 0, amber: 0, emerald: 0 },
     },
     obstacles: [],
     solar: {
@@ -284,9 +285,9 @@
         ? 'Observatory Awakening'
         : levelNumber === 2
           ? 'Shifting Shadows'
-          : 'Eclipse Horizon';
+          : 'Ion Storm';
     state.level.phase = 'playing';
-    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : 15;
+    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : 18;
     state.level.crystalStability = 100;
     state.level.elapsedTime = 0;
     state.level.score = 0;
@@ -299,6 +300,7 @@
     state.ionSpawnTimer = 0.4;
     state.ionStats.passed = 0;
     state.ionStats.missed = 0;
+    state.ionStats.byColor = { cyan: 0, violet: 0, amber: 0, emerald: 0 };
 
     if (levelNumber === 2) {
       state.obstacles = [
@@ -432,6 +434,7 @@
     { name: 'cyan', color: '#38bdf8', trailRgb: '56, 189, 248', speed: 0.25, waveAmp: 0, waveFreq: 0 },
     { name: 'violet', color: '#c084fc', trailRgb: '192, 132, 252', speed: 0.23, waveAmp: 24, waveFreq: 5.2 },
     { name: 'amber', color: '#fbbf24', trailRgb: '251, 191, 36', speed: 0.31, waveAmp: 10, waveFreq: 3.0 },
+    { name: 'emerald', color: '#34d399', trailRgb: '52, 211, 153', speed: 0.28, waveAmp: 18, waveFreq: 6.4 },
   ];
 
   function spawnIonParticle() {
@@ -678,9 +681,13 @@
 
     // Spawn & update ion particles in the winding tube
     state.ionSpawnTimer -= dt;
-    if (state.ionSpawnTimer <= 0 && state.ionParticles.length < 12) {
-      spawnIonParticle();
-      state.ionSpawnTimer = 1.25;
+    const maxIons = state.level.number === 3 ? 18 : 12;
+    if (state.ionSpawnTimer <= 0 && state.ionParticles.length < maxIons) {
+      const burstCount = state.level.number === 3 ? 2 : 1;
+      for (let b = 0; b < burstCount && state.ionParticles.length < maxIons; b++) {
+        spawnIonParticle();
+      }
+      state.ionSpawnTimer = state.level.number === 3 ? 0.95 : 1.25;
     }
 
     const tubeHalfWidth = state.level.number === 1 ? 11 : 10;
@@ -740,6 +747,9 @@
       // Successfully passed through the tube
       if (ion.t >= 1) {
         state.ionStats.passed++;
+        if (ion.type && state.ionStats.byColor[ion.type.name] !== undefined) {
+          state.ionStats.byColor[ion.type.name]++;
+        }
         spawnIonFeedback(px, py, true);
         state.ionParticles.splice(i, 1);
         if (state.level.phase === 'playing') {
@@ -1014,6 +1024,25 @@
       ctx.arc(ox, oy, obs.radius, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Target collector indicator at the end of the winding tube
+    const target = evalIonTube(1);
+    const targetPulse = 1 + 0.12 * Math.sin(state.time * 4);
+    ctx.save();
+    ctx.translate(target.x, target.y);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = '#22d3ee';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14 * targetPulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.25)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     // Render glowing ion particles & colored animated trails
     for (const ion of state.ionParticles) {
@@ -1430,6 +1459,16 @@
     ctx.beginPath();
     ctx.arc(markerX, 81, 3, 0, Math.PI * 2);
     ctx.fill();
+
+    // Per-color particle counters (especially useful in Level 3: Ion Storm)
+    const c = state.ionStats.byColor;
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+    ctx.fillText(
+      `DELIVERED: CYN ${c.cyan}  |  VIO ${c.violet}  |  AMB ${c.amber}  |  EMR ${c.emerald}`,
+      18,
+      102
+    );
 
     ctx.restore();
   }
