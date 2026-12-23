@@ -53,6 +53,13 @@
       coherence: 0.5,
       netPolarity: 0,
     },
+    ionParticles: [],
+    ionFeedback: [],
+    ionSpawnTimer: 0.5,
+    ionStats: {
+      passed: 0,
+      missed: 0,
+    },
   };
 
   function initStars() {
@@ -149,6 +156,66 @@
       }
     }
     return -1;
+  }
+
+  function getIonTubePoints() {
+    const w = viewport.width;
+    const h = viewport.height;
+    return {
+      p0: { x: w * 0.08, y: h * 0.2 },
+      p1: { x: w * 0.32, y: h * 0.08 },
+      p2: { x: w * 0.68, y: h * 0.36 },
+      p3: { x: w * 0.92, y: h * 0.22 },
+    };
+  }
+
+  function evalIonTube(t) {
+    const { p0, p1, p2, p3 } = getIonTubePoints();
+    const mt = 1 - t;
+    const x =
+      mt * mt * mt * p0.x +
+      3 * mt * mt * t * p1.x +
+      3 * mt * t * t * p2.x +
+      t * t * t * p3.x;
+    const y =
+      mt * mt * mt * p0.y +
+      3 * mt * mt * t * p1.y +
+      3 * mt * t * t * p2.y +
+      t * t * t * p3.y;
+
+    const dx =
+      3 * mt * mt * (p1.x - p0.x) +
+      6 * mt * t * (p2.x - p1.x) +
+      3 * t * t * (p3.x - p2.x);
+    const dy =
+      3 * mt * mt * (p1.y - p0.y) +
+      6 * mt * t * (p2.y - p1.y) +
+      3 * t * t * (p3.y - p2.y);
+    const len = Math.hypot(dx, dy) || 1;
+    const tx = dx / len;
+    const ty = dy / len;
+    return { x, y, tx, ty, nx: -ty, ny: tx };
+  }
+
+  function spawnIonParticle() {
+    const startOffset = (Math.random() - 0.5) * 8;
+    state.ionParticles.push({
+      t: 0,
+      speed: 0.26 + Math.random() * 0.06,
+      offset: startOffset,
+      vOffset: (Math.random() - 0.5) * 14,
+      trail: [],
+    });
+  }
+
+  function spawnIonFeedback(x, y, success) {
+    state.ionFeedback.push({
+      x,
+      y,
+      success,
+      life: 0,
+      maxLife: 0.65,
+    });
   }
 
   // Keyboard listeners
@@ -351,6 +418,64 @@
         state.pulses.splice(i, 1);
       }
     }
+
+    // Spawn & update ion particles in the winding tube
+    state.ionSpawnTimer -= dt;
+    if (state.ionSpawnTimer <= 0 && state.ionParticles.length < 12) {
+      spawnIonParticle();
+      state.ionSpawnTimer = 1.25;
+    }
+
+    const tubeHalfWidth = 11;
+    for (let i = state.ionParticles.length - 1; i >= 0; i--) {
+      const ion = state.ionParticles[i];
+      ion.t += ion.speed * dt;
+
+      // Determine active quadrupole segment (Q1..Q4 along t = 0..1)
+      const qIdx = Math.min(3, Math.floor(ion.t * 4));
+      const q = state.quadrupoles[qIdx];
+
+      // Quadrupole-based focusing:
+      // Positive alignment focuses toward centerline; negative defocuses; coherence dampens oscillation
+      const focusPull = -ion.offset * (1.8 + q.alignment * 1.4 + state.ionFocus.coherence * 2.2);
+      const driftPush = q.alignment < 0 ? Math.sign(ion.offset || 1) * Math.abs(q.alignment) * 18 : 0;
+      ion.vOffset += (focusPull + driftPush) * dt;
+      ion.vOffset *= Math.exp(-(2.2 + state.ionFocus.coherence * 2.5) * dt);
+      ion.offset += ion.vOffset * dt;
+
+      const pos = evalIonTube(Math.min(1, ion.t));
+      const px = pos.x + pos.nx * ion.offset;
+      const py = pos.y + pos.ny * ion.offset;
+
+      ion.trail.push({ x: px, y: py });
+      if (ion.trail.length > 14) {
+        ion.trail.shift();
+      }
+
+      // Collision detection with tube walls
+      if (Math.abs(ion.offset) > tubeHalfWidth) {
+        state.ionStats.missed++;
+        spawnIonFeedback(px, py, false);
+        state.ionParticles.splice(i, 1);
+        continue;
+      }
+
+      // Successfully passed through the tube
+      if (ion.t >= 1) {
+        state.ionStats.passed++;
+        spawnIonFeedback(px, py, true);
+        state.ionParticles.splice(i, 1);
+      }
+    }
+
+    // Update ion pass/miss feedback effects
+    for (let i = state.ionFeedback.length - 1; i >= 0; i--) {
+      const fb = state.ionFeedback[i];
+      fb.life += dt;
+      if (fb.life >= fb.maxLife) {
+        state.ionFeedback.splice(i, 1);
+      }
+    }
   }
 
   function renderBackground() {
@@ -497,13 +622,7 @@
   }
 
   function renderIonTube() {
-    const w = viewport.width;
-    const h = viewport.height;
-
-    const p0 = { x: w * 0.08, y: h * 0.2 };
-    const p1 = { x: w * 0.32, y: h * 0.08 };
-    const p2 = { x: w * 0.68, y: h * 0.36 };
-    const p3 = { x: w * 0.92, y: h * 0.22 };
+    const { p0, p1, p2, p3 } = getIonTubePoints();
 
     ctx.save();
 
@@ -548,6 +667,55 @@
       ctx.beginPath();
       ctx.arc(x, y, 4, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Render glowing ion particles & blue trails
+    for (const ion of state.ionParticles) {
+      if (ion.trail.length > 1) {
+        for (let i = 1; i < ion.trail.length; i++) {
+          const prev = ion.trail[i - 1];
+          const curr = ion.trail[i];
+          const alpha = (i / ion.trail.length) * 0.75;
+          ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+          ctx.lineWidth = (i / ion.trail.length) * 5;
+          ctx.shadowColor = '#2563eb';
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.stroke();
+        }
+      }
+
+      const head = ion.trail[ion.trail.length - 1];
+      if (head) {
+        ctx.fillStyle = '#e0f2fe';
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Render pass/miss visual feedback
+    for (const fb of state.ionFeedback) {
+      const progress = fb.life / fb.maxLife;
+      const alpha = 1 - progress;
+      const radius = 8 + progress * 24;
+      ctx.strokeStyle = fb.success
+        ? `rgba(34, 211, 238, ${alpha})`
+        : `rgba(244, 63, 94, ${alpha})`;
+      ctx.fillStyle = fb.success
+        ? `rgba(56, 189, 248, ${alpha * 0.35})`
+        : `rgba(244, 63, 94, ${alpha * 0.35})`;
+      ctx.shadowColor = fb.success ? '#22d3ee' : '#f43f5e';
+      ctx.shadowBlur = 14;
+      ctx.lineWidth = 2.5 * alpha;
+      ctx.beginPath();
+      ctx.arc(fb.x, fb.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     ctx.restore();
@@ -815,7 +983,7 @@
     ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
     const focusPct = Math.round(state.ionFocus.coherence * 100);
     ctx.fillText(
-      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  WASD: Move  |  [1-4] Select, Q/E or Click/Right-Click: Align Quadrupole`,
+      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed} PASSED / ${state.ionStats.missed} MISSED  |  [1-4] Select, Q/E or Click: Align`,
       18,
       48
     );
