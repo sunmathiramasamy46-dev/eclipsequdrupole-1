@@ -118,6 +118,7 @@
       level2Unlocked: false,
       level3Unlocked: false,
       level4Unlocked: false,
+      level5Unlocked: false,
     },
     tutorial: {
       step: 0, // 0: select, 1: align, 2: guide & protect, 3: done
@@ -317,6 +318,10 @@
       } else if (state.level.number === 3) {
         state.level.level4Unlocked = true;
         unlockLevel2Btn.textContent = 'Unlock Level 4';
+        unlockLevel2Btn.classList.remove('hidden');
+      } else if (state.level.number === 4) {
+        state.level.level5Unlocked = true;
+        unlockLevel2Btn.textContent = 'Unlock Level 5';
         unlockLevel2Btn.classList.remove('hidden');
       } else {
         unlockLevel2Btn.classList.add('hidden');
@@ -701,11 +706,12 @@
       const targetIntensity = state.storm.active ? 1 : 0;
       state.storm.intensity += (targetIntensity - state.storm.intensity) * Math.min(1, dt * 3);
 
-      // Level 4: Crystal Balance tilting beam physics
+      // Level 4: Crystal Balance tilting beam physics (escalates with progress)
       if (state.level.number === 4) {
         const b = state.beam;
+        const progress = state.ionStats.passed / Math.max(1, state.level.requiredIons);
         const gravityTorque = Math.sin(b.angle) * 0.65;
-        const ambientTorque = Math.sin(state.time * 0.75) * 0.14;
+        const ambientTorque = Math.sin(state.time * (0.75 + progress * 0.6)) * (0.14 + progress * 0.14);
         let playerTorque = 0;
         if (keys.has('KeyA') || keys.has('ArrowLeft')) playerTorque -= 1.35;
         if (keys.has('KeyD') || keys.has('ArrowRight')) playerTorque += 1.35;
