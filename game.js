@@ -80,6 +80,8 @@
       angle: 0,
       angularVel: 0,
       maxAngle: 0.45,
+      crystalPos: 0, // -1 (left) to +1 (right)
+      crystalVel: 0,
     },
     ionFocus: {
       coherence: 0.5,
@@ -358,6 +360,8 @@
     state.level.score = 0;
     state.beam.angle = levelNumber === 4 ? 0.06 : 0;
     state.beam.angularVel = 0;
+    state.beam.crystalPos = 0;
+    state.beam.crystalVel = 0;
 
     state.ionParticles = [];
     state.ionFeedback = [];
@@ -686,6 +690,23 @@
         } else if (b.angle < -b.maxAngle) {
           b.angle = -b.maxAngle;
           b.angularVel = Math.max(0, b.angularVel);
+        }
+
+        // Fragile crystal sliding physics along the tilting beam
+        b.crystalVel += Math.sin(b.angle) * 2.2 * dt;
+        b.crystalVel *= Math.exp(-1.6 * dt);
+        b.crystalPos += b.crystalVel * dt;
+
+        if (Math.abs(b.crystalPos) >= 1.0) {
+          state.level.crystalStability = 0;
+          finishLevel(false);
+        } else if (Math.abs(b.crystalPos) > 0.65) {
+          state.level.crystalStability = Math.max(0, state.level.crystalStability - 14 * dt);
+          if (state.level.crystalStability <= 0) {
+            finishLevel(false);
+          }
+        } else if (Math.abs(b.crystalPos) <= 0.3) {
+          state.level.crystalStability = Math.min(100, state.level.crystalStability + 2 * dt);
         }
       }
     }
@@ -1367,7 +1388,12 @@
     }
     ctx.restore();
 
-    // Glowing Crystal at the pivot (scaled by ionFocus.coherence)
+    // Glowing Crystal at the pivot (or sliding along the beam in Level 4)
+    const crystalOffsetX = state.level.number === 4 ? state.beam.crystalPos * (beamLength * 0.44) : 0;
+    ctx.save();
+    ctx.rotate(state.level.number === 4 ? tiltAngle : 0);
+    ctx.translate(crystalOffsetX, state.level.number === 4 ? -22 : 0);
+
     const coherence = state.ionFocus.coherence;
     const pulse = 1 + (0.06 + coherence * 0.06) * Math.sin(state.time * (2.6 + coherence * 2));
     const auraRadius = (42 + coherence * 40) * pulse;
@@ -1413,6 +1439,7 @@
     ctx.lineTo(15, 0);
     ctx.stroke();
 
+    ctx.restore();
     ctx.restore();
     ctx.restore();
   }
