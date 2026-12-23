@@ -4,6 +4,14 @@
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
+  const overlay = document.getElementById('levelOverlay');
+  const overlayBadge = document.getElementById('overlayBadge');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlaySubtitle = document.getElementById('overlaySubtitle');
+  const overlayStats = document.getElementById('overlayStats');
+  const unlockLevel2Btn = document.getElementById('unlockLevel2Btn');
+  const retryLevelBtn = document.getElementById('retryLevelBtn');
+
   // Logical viewport dimensions (CSS pixels)
   const viewport = {
     width: window.innerWidth,
@@ -59,6 +67,19 @@
     ionStats: {
       passed: 0,
       missed: 0,
+    },
+    level: {
+      number: 1,
+      name: 'Observatory Awakening',
+      phase: 'playing', // 'playing' | 'won' | 'lost'
+      requiredIons: 8,
+      crystalStability: 100,
+      score: 0,
+      level2Unlocked: false,
+    },
+    tutorial: {
+      step: 0, // 0: select, 1: align, 2: guide & protect, 3: done
+      stepTimer: 0,
     },
   };
 
@@ -136,6 +157,7 @@
   }
 
   function adjustQuadrupole(index, delta) {
+    if (state.level.phase !== 'playing') return;
     const q = state.quadrupoles[index];
     if (!q) return;
     const next = Math.max(-3, Math.min(3, q.alignment + delta));
@@ -145,7 +167,89 @@
     // Always give tactile visual feedback on adjustment attempt
     q.flash = 1.0;
     q.ring = 1.0;
+
+    if (state.tutorial.step < 2) {
+      state.tutorial.step = 2;
+      state.tutorial.stepTimer = 0;
+    }
   }
+
+  function calculateScore() {
+    const raw =
+      state.ionStats.passed * 150 +
+      Math.round(state.level.crystalStability * 10) -
+      state.ionStats.missed * 50;
+    return Math.max(0, raw);
+  }
+
+  function finishLevel(won) {
+    if (state.level.phase !== 'playing') return;
+    state.level.phase = won ? 'won' : 'lost';
+    state.level.score = calculateScore();
+
+    overlayBadge.textContent = `LEVEL ${state.level.number}`;
+    if (won) {
+      state.level.level2Unlocked = true;
+      overlayTitle.textContent = `${state.level.name} Complete`;
+      overlaySubtitle.textContent =
+        'All required ions have been guided through the winding tube and the crystal remains stable.';
+      unlockLevel2Btn.classList.remove('hidden');
+      retryLevelBtn.textContent = `Replay Level ${state.level.number}`;
+    } else {
+      overlayTitle.textContent = 'Crystal Destabilized';
+      overlaySubtitle.textContent =
+        'Too many ions missed the focusing tube, causing the central crystal to lose stability.';
+      unlockLevel2Btn.classList.add('hidden');
+      retryLevelBtn.textContent = `Retry Level ${state.level.number}`;
+    }
+
+    overlayStats.innerHTML =
+      `Ions Guided: ${state.ionStats.passed} / ${state.level.requiredIons}<br>` +
+      `Ions Missed: ${state.ionStats.missed}<br>` +
+      `Crystal Stability: ${Math.round(state.level.crystalStability)}%<br>` +
+      `Final Score: ${state.level.score}`;
+
+    overlay.classList.remove('hidden');
+  }
+
+  function resetLevel(levelNumber = 1) {
+    state.level.number = levelNumber;
+    state.level.name = levelNumber === 1 ? 'Observatory Awakening' : 'Harmonic Resonance';
+    state.level.phase = 'playing';
+    state.level.requiredIons = levelNumber === 1 ? 8 : 12;
+    state.level.crystalStability = 100;
+    state.level.score = 0;
+
+    state.ionParticles = [];
+    state.ionFeedback = [];
+    state.ionSpawnTimer = 0.4;
+    state.ionStats.passed = 0;
+    state.ionStats.missed = 0;
+
+    const defaults = [1, -1, 1, -1];
+    for (let i = 0; i < 4; i++) {
+      state.quadrupoles[i].alignment = defaults[i];
+      state.quadrupoles[i].flash = 0;
+      state.quadrupoles[i].ring = 0;
+    }
+
+    if (levelNumber === 1) {
+      state.tutorial.step = 0;
+      state.tutorial.stepTimer = 0;
+    } else {
+      state.tutorial.step = 3;
+    }
+
+    overlay.classList.add('hidden');
+  }
+
+  unlockLevel2Btn.addEventListener('click', () => {
+    resetLevel(2);
+  });
+
+  retryLevelBtn.addEventListener('click', () => {
+    resetLevel(state.level.number);
+  });
 
   function getQuadrupoleAt(x, y) {
     const hitRadius = 28;
@@ -225,11 +329,13 @@
       e.preventDefault();
     }
     if (!e.repeat) {
-      if (code === 'Digit1') state.selectedQuadrupole = 0;
-      else if (code === 'Digit2') state.selectedQuadrupole = 1;
-      else if (code === 'Digit3') state.selectedQuadrupole = 2;
-      else if (code === 'Digit4') state.selectedQuadrupole = 3;
-      else if (code === 'KeyQ' || code === 'Minus' || code === 'BracketLeft') {
+      if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3' || code === 'Digit4') {
+        state.selectedQuadrupole = Number(code.replace('Digit', '')) - 1;
+        if (state.tutorial.step === 0) {
+          state.tutorial.step = 1;
+          state.tutorial.stepTimer = 0;
+        }
+      } else if (code === 'KeyQ' || code === 'Minus' || code === 'BracketLeft') {
         adjustQuadrupole(state.selectedQuadrupole, -1);
       } else if (code === 'KeyE' || code === 'Equal' || code === 'BracketRight') {
         adjustQuadrupole(state.selectedQuadrupole, 1);
@@ -457,6 +563,12 @@
         state.ionStats.missed++;
         spawnIonFeedback(px, py, false);
         state.ionParticles.splice(i, 1);
+        if (state.level.phase === 'playing') {
+          state.level.crystalStability = Math.max(0, state.level.crystalStability - 18);
+          if (state.level.crystalStability <= 0) {
+            finishLevel(false);
+          }
+        }
         continue;
       }
 
@@ -465,6 +577,20 @@
         state.ionStats.passed++;
         spawnIonFeedback(px, py, true);
         state.ionParticles.splice(i, 1);
+        if (state.level.phase === 'playing') {
+          state.level.crystalStability = Math.min(100, state.level.crystalStability + 4);
+          if (state.ionStats.passed >= state.level.requiredIons) {
+            finishLevel(true);
+          }
+        }
+      }
+    }
+
+    // Advance final tutorial step automatically
+    if (state.tutorial.step === 2) {
+      state.tutorial.stepTimer += dt;
+      if (state.tutorial.stepTimer >= 5.5) {
+        state.tutorial.step = 3;
       }
     }
 
@@ -976,17 +1102,76 @@
   function renderHUD() {
     ctx.save();
     ctx.font = '600 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
-    ctx.fillText('G1349: ECLIPSE QUADRUPOLE', 18, 28);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+    ctx.fillText(`G1349: ECLIPSE QUADRUPOLE  —  LEVEL ${state.level.number}: ${state.level.name.toUpperCase()}`, 18, 28);
 
     ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
     const focusPct = Math.round(state.ionFocus.coherence * 100);
     ctx.fillText(
-      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed} PASSED / ${state.ionStats.missed} MISSED  |  [1-4] Select, Q/E or Click: Align`,
+      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed}/${state.level.requiredIons}  |  MISSED ${state.ionStats.missed}`,
       18,
       48
     );
+
+    // Crystal Stability bar (top-right)
+    const barW = 180;
+    const barH = 10;
+    const bx = viewport.width - barW - 20;
+    const by = 28;
+    const stab = state.level.crystalStability;
+
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.textAlign = 'right';
+    ctx.fillText(`CRYSTAL STABILITY ${Math.round(stab)}%`, viewport.width - 20, 22);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, barH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    const fillW = Math.max(0, (stab / 100) * (barW - 2));
+    ctx.fillStyle = stab > 50 ? '#22d3ee' : stab > 25 ? '#f59e0b' : '#f43f5e';
+    ctx.beginPath();
+    ctx.roundRect(bx + 1, by + 1, fillW, barH - 2, 4);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function renderTutorial() {
+    if (state.tutorial.step >= 3 || state.level.phase !== 'playing') return;
+
+    const messages = [
+      'TUTORIAL (1/3): Click any Quadrupole (Q1–Q4) or press [1–4] to select it.',
+      'TUTORIAL (2/3): Use Left-Click / [E] for (+) focus, or Right-Click / [Q] for (-) defocus.',
+      `TUTORIAL (3/3): Guide ${state.level.requiredIons} ions through the winding tube. Missed ions destabilize the crystal!`,
+    ];
+
+    const text = messages[state.tutorial.step];
+    const boxW = Math.min(viewport.width - 40, 640);
+    const boxH = 40;
+    const x = (viewport.width - boxW) * 0.5;
+    const y = viewport.height - boxH - 20;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, boxW, boxH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '600 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.fillStyle = '#e0f2fe';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, viewport.width * 0.5, y + boxH * 0.5);
     ctx.restore();
   }
 
@@ -1000,6 +1185,7 @@
     renderPlayer();
     renderReticle();
     renderHUD();
+    renderTutorial();
   }
 
   let lastTime = performance.now();

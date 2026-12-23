@@ -9,5 +9,17 @@
 </head>
 <body>
   <canvas id="gameCanvas" aria-label="G1349: Eclipse Quadrupole"></canvas>
+  <div id="levelOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="overlay-card">
+      <div id="overlayBadge" class="overlay-badge">LEVEL 1</div>
+      <h1 id="overlayTitle" class="overlay-title">Observatory Awakening</h1>
+      <p id="overlaySubtitle" class="overlay-subtitle"></p>
+      <div id="overlayStats" class="overlay-stats"></div>
+      <div class="overlay-actions">
+        <button id="unlockLevel2Btn" class="btn btn-primary hidden" type="button">Unlock Level 2</button>
+        <button id="retryLevelBtn" class="btn btn-secondary" type="button">Replay Level 1</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
