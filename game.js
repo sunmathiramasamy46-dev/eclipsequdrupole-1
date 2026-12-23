@@ -428,19 +428,30 @@
     const w = viewport.width;
     const h = viewport.height;
     const phase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
-    // Sweeps smoothly from -0.25w to 1.25w and back
-    const sweepX = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
-    const sweepY = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
-    const radiusX = Math.max(150, w * 0.22);
-    const radiusY = Math.max(220, h * 0.48);
 
-    const dx = (x - sweepX) / radiusX;
-    const dy = (y - sweepY) / radiusY;
-    const dist = Math.hypot(dx, dy);
-    if (dist >= 1) return 0;
-    // Smoothstep falloff for soft penumbra edges
-    const t = 1 - dist;
-    return t * t * (3 - 2 * t);
+    const evalZone = (zx, zy, rx, ry) => {
+      const dist = Math.hypot((x - zx) / rx, (y - zy) / ry);
+      if (dist >= 1) return 0;
+      // Dense umbra core (dist < 0.4) + smooth penumbra falloff
+      if (dist < 0.4) return 1;
+      const t = (1 - dist) / 0.6;
+      return t * t * (3 - 2 * t);
+    };
+
+    const rx = Math.max(150, w * 0.22);
+    const ry = Math.max(220, h * 0.48);
+    const sweepX1 = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
+    const sweepY1 = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
+    let intensity = evalZone(sweepX1, sweepY1, rx, ry);
+
+    // Level 5: Second counter-sweeping umbra/penumbra zone
+    if (state.level.number === 5) {
+      const sweepX2 = w * (0.5 - 0.68 * Math.sin(phase * Math.PI * 2 + 0.6));
+      const sweepY2 = h * 0.48 - Math.sin(phase * Math.PI * 2) * h * 0.1;
+      intensity = Math.max(intensity, evalZone(sweepX2, sweepY2, rx * 0.85, ry * 0.85));
+    }
+
+    return intensity;
   }
 
   let audioCtx = null;
@@ -1616,26 +1627,36 @@
     const w = viewport.width;
     const h = viewport.height;
     const phase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
-    const sweepX = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
-    const sweepY = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
     const radiusX = Math.max(150, w * 0.22);
     const radiusY = Math.max(220, h * 0.48);
 
-    ctx.save();
-    ctx.translate(sweepX, sweepY);
-    ctx.scale(1, radiusY / radiusX);
+    const drawZone = (zx, zy, rx, ry) => {
+      ctx.save();
+      ctx.translate(zx, zy);
+      ctx.scale(1, ry / rx);
 
-    const grad = ctx.createRadialGradient(0, 0, radiusX * 0.15, 0, 0, radiusX);
-    grad.addColorStop(0, 'rgba(3, 4, 14, 0.72)');
-    grad.addColorStop(0.55, 'rgba(15, 10, 38, 0.42)');
-    grad.addColorStop(0.85, 'rgba(88, 28, 135, 0.14)');
-    grad.addColorStop(1, 'rgba(3, 4, 14, 0)');
+      const grad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx);
+      grad.addColorStop(0, 'rgba(2, 3, 12, 0.82)');
+      grad.addColorStop(0.4, 'rgba(8, 6, 26, 0.62)');
+      grad.addColorStop(0.75, 'rgba(88, 28, 135, 0.2)');
+      grad.addColorStop(1, 'rgba(3, 4, 14, 0)');
 
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, radiusX, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const sweepX1 = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
+    const sweepY1 = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
+    drawZone(sweepX1, sweepY1, radiusX, radiusY);
+
+    if (state.level.number === 5) {
+      const sweepX2 = w * (0.5 - 0.68 * Math.sin(phase * Math.PI * 2 + 0.6));
+      const sweepY2 = h * 0.48 - Math.sin(phase * Math.PI * 2) * h * 0.1;
+      drawZone(sweepX2, sweepY2, radiusX * 0.85, radiusY * 0.85);
+    }
   }
 
   function renderHUD() {
