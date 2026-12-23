@@ -52,11 +52,25 @@
     selectedQuadrupole: 0,
     hoveredQuadrupole: -1,
     quadrupoles: [
-      { id: 1, label: 'Q1', alignment: 1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 2, label: 'Q2', alignment: -1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 3, label: 'Q3', alignment: 1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 4, label: 'Q4', alignment: -1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 1, label: 'Q1', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 2, label: 'Q2', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 3, label: 'Q3', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 4, label: 'Q4', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, x: 0, y: 0 },
     ],
+    alternator: {
+      activeConfig: 'A', // 'A' | 'B'
+      interval: 3.0,
+      timer: 0,
+    },
+    storm: {
+      cycleTime: 6.0, // starts mid-calm so players have time before first storm
+      period: 20,
+      duration: 5.5,
+      warningLead: 3.5,
+      active: false,
+      warning: false,
+      intensity: 0,
+    },
     ionFocus: {
       coherence: 0.5,
       netPolarity: 0,
@@ -197,6 +211,11 @@
 
     state.solar.energy = Math.max(0, state.solar.energy - ADJUST_ENERGY_COST);
     q.alignment = next;
+    if (state.alternator.activeConfig === 'A') {
+      q.configA = next;
+    } else {
+      q.configB = next;
+    }
     // Always give tactile visual feedback on adjustment
     q.flash = 1.0;
     q.ring = 1.0;
@@ -311,12 +330,17 @@
       state.obstacles = [];
     }
 
-    const defaults = [1, -1, 1, -1];
+    const defaultsA = [1, -1, 1, -1];
+    const defaultsB = [-1, 1, -1, 1];
     for (let i = 0; i < 4; i++) {
-      state.quadrupoles[i].alignment = defaults[i];
+      state.quadrupoles[i].configA = defaultsA[i];
+      state.quadrupoles[i].configB = defaultsB[i];
+      state.quadrupoles[i].alignment = defaultsA[i];
       state.quadrupoles[i].flash = 0;
       state.quadrupoles[i].ring = 0;
     }
+    state.alternator.activeConfig = 'A';
+    state.alternator.timer = 0;
 
     if (levelNumber === 1) {
       state.tutorial.step = 0;
@@ -461,10 +485,19 @@
     });
   }
 
+  function switchAlternatorConfig() {
+    state.alternator.activeConfig = state.alternator.activeConfig === 'A' ? 'B' : 'A';
+    state.alternator.timer = 0;
+    for (const q of state.quadrupoles) {
+      q.alignment = state.alternator.activeConfig === 'A' ? q.configA : q.configB;
+      q.flash = 0.65;
+    }
+  }
+
   // Keyboard listeners
   window.addEventListener('keydown', (e) => {
     const code = e.code;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(code)) {
       e.preventDefault();
     }
     if (!e.repeat) {
@@ -478,6 +511,12 @@
         adjustQuadrupole(state.selectedQuadrupole, -1);
       } else if (code === 'KeyE' || code === 'Equal' || code === 'BracketRight') {
         adjustQuadrupole(state.selectedQuadrupole, 1);
+      } else if (code === 'Tab') {
+        switchAlternatorConfig();
+      } else if (code === 'KeyZ') {
+        state.alternator.interval = Math.max(1.0, +(state.alternator.interval - 0.5).toFixed(1));
+      } else if (code === 'KeyX') {
+        state.alternator.interval = Math.min(6.0, +(state.alternator.interval + 0.5).toFixed(1));
       }
     }
     keys.add(code);
@@ -559,6 +598,18 @@
     state.solar.cycleTime += dt;
     if (state.level.phase === 'playing') {
       state.level.elapsedTime += dt;
+      state.alternator.timer += dt;
+      if (state.alternator.timer >= state.alternator.interval) {
+        switchAlternatorConfig();
+      }
+
+      // Periodic ion storm cycle
+      state.storm.cycleTime = (state.storm.cycleTime + dt) % state.storm.period;
+      const st = state.storm.cycleTime;
+      state.storm.active = st < state.storm.duration;
+      state.storm.warning = st >= state.storm.period - state.storm.warningLead;
+      const targetIntensity = state.storm.active ? 1 : 0;
+      state.storm.intensity += (targetIntensity - state.storm.intensity) * Math.min(1, dt * 3);
     }
 
     // Update solar penumbra & available energy
@@ -701,12 +752,13 @@
       const qIdx = Math.min(3, Math.floor(ion.t * 4));
       const q = state.quadrupoles[qIdx];
 
-      // Quadrupole-based focusing + ion pattern drift + penumbra shadow turbulence
+      // Quadrupole-based focusing + ion pattern drift + penumbra shadow + ion storm turbulence
       const focusPull = -ion.offset * (1.8 + q.alignment * 1.4 + state.ionFocus.coherence * 2.2);
       const driftPush = q.alignment < 0 ? Math.sign(ion.offset || 1) * Math.abs(q.alignment) * 18 : 0;
       const patternDrift = ion.type.waveAmp * Math.sin(state.time * ion.type.waveFreq + ion.phase);
       const shadowDrift = shadow * Math.sin(state.time * 3.5 + i) * 16;
-      ion.vOffset += (focusPull + driftPush + patternDrift + shadowDrift) * dt;
+      const stormDrift = state.storm.intensity * 26 * Math.sin(state.time * 7.2 + i * 1.7);
+      ion.vOffset += (focusPull + driftPush + patternDrift + shadowDrift + stormDrift) * dt;
       ion.vOffset *= Math.exp(-(2.2 + state.ionFocus.coherence * 2.5) * dt);
       ion.offset += ion.vOffset * dt;
 
@@ -1187,10 +1239,10 @@
       ctx.fillStyle = isPos ? '#e0f2fe' : isNeg ? '#f5d0fe' : '#94a3b8';
       ctx.fillText(alignText, 0, 1);
 
-      // Device label below
+      // Device label + active config badge below
       ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
       ctx.fillStyle = isSelected ? '#e0f2fe' : 'rgba(148, 163, 184, 0.8)';
-      ctx.fillText(q.label, 0, 34);
+      ctx.fillText(`${q.label} [${state.alternator.activeConfig}]`, 0, 34);
 
       ctx.restore();
     }
@@ -1470,6 +1522,29 @@
       102
     );
 
+    // Alternate-driven quadrupole configuration indicator
+    const cfg = state.alternator.activeConfig;
+    const altPct = Math.min(1, state.alternator.timer / state.alternator.interval);
+    ctx.fillStyle = cfg === 'A' ? '#38bdf8' : '#f472b6';
+    ctx.fillText(
+      `ALT CONFIG: ${cfg}  |  SWITCH: ${state.alternator.interval.toFixed(1)}s [Z/X]  |  FLIP [Tab]`,
+      18,
+      122
+    );
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.strokeStyle = cfg === 'A' ? 'rgba(56, 189, 248, 0.5)' : 'rgba(244, 114, 182, 0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(18, 129, 180, 5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = cfg === 'A' ? '#38bdf8' : '#f472b6';
+    ctx.beginPath();
+    ctx.roundRect(19, 130, Math.max(2, altPct * 178), 3, 1.5);
+    ctx.fill();
+
     ctx.restore();
   }
 
@@ -1518,11 +1593,62 @@
     ctx.restore();
   }
 
+  function renderIonStormEffects() {
+    if (state.level.phase !== 'playing') return;
+
+    // Electrical arcs during active ion storm
+    if (state.storm.intensity > 0.05) {
+      ctx.save();
+      const arcCount = 3;
+      for (let a = 0; a < arcCount; a++) {
+        const t0 = ((state.time * 0.6 + a * 0.33) % 0.85);
+        const pStart = evalIonTube(t0);
+        const pEnd = evalIonTube(Math.min(1, t0 + 0.12));
+
+        ctx.strokeStyle = a % 2 === 0
+          ? `rgba(56, 189, 248, ${0.45 * state.storm.intensity})`
+          : `rgba(192, 132, 252, ${0.45 * state.storm.intensity})`;
+        ctx.lineWidth = 1.5;
+        ctx.shadowColor = '#38bdf8';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(pStart.x, pStart.y);
+        const midX = (pStart.x + pEnd.x) * 0.5 + (Math.random() - 0.5) * 24;
+        const midY = (pStart.y + pEnd.y) * 0.5 + (Math.random() - 0.5) * 24;
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(pEnd.x, pEnd.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Approaching or Active Storm Banner (top-center)
+    if (state.storm.warning || state.storm.active) {
+      ctx.save();
+      const isActive = state.storm.active;
+      const pulse = 0.65 + 0.35 * Math.sin(state.time * 8);
+      const label = isActive
+        ? '⚡ ION STORM ACTIVE — HIGH TURBULENCE ⚡'
+        : '⚠ ION STORM APPROACHING ⚠';
+
+      ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isActive
+        ? `rgba(192, 132, 252, ${pulse})`
+        : `rgba(251, 191, 36, ${pulse})`;
+      ctx.shadowColor = isActive ? '#a855f7' : '#f59e0b';
+      ctx.shadowBlur = 10;
+      ctx.fillText(label, viewport.width * 0.5, 28);
+      ctx.restore();
+    }
+  }
+
   function render() {
     renderBackground();
     renderObservatoryDome();
     renderPenumbraShadows();
     renderIonTube();
+    renderIonStormEffects();
     renderQuadrupoles();
     renderTiltingBeamAndCrystal();
     renderPulses();
