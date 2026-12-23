@@ -105,9 +105,11 @@
       requiredIons: 8,
       crystalStability: 100,
       elapsedTime: 0,
+      timeLimit: 0,
       score: 0,
       level2Unlocked: false,
       level3Unlocked: false,
+      level4Unlocked: false,
     },
     tutorial: {
       step: 0, // 0: select, 1: align, 2: guide & protect, 3: done
@@ -304,6 +306,10 @@
         state.level.level3Unlocked = true;
         unlockLevel2Btn.textContent = 'Unlock Level 3';
         unlockLevel2Btn.classList.remove('hidden');
+      } else if (state.level.number === 3) {
+        state.level.level4Unlocked = true;
+        unlockLevel2Btn.textContent = 'Unlock Level 4';
+        unlockLevel2Btn.classList.remove('hidden');
       } else {
         unlockLevel2Btn.classList.add('hidden');
       }
@@ -338,9 +344,10 @@
           ? 'Shifting Shadows'
           : 'Ion Storm';
     state.level.phase = 'playing';
-    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : 18;
+    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : levelNumber === 3 ? 18 : 22;
     state.level.crystalStability = 100;
     state.level.elapsedTime = 0;
+    state.level.timeLimit = levelNumber === 3 ? 75 : 0;
     state.level.score = 0;
 
     state.ionParticles = [];
@@ -634,6 +641,9 @@
     state.solar.cycleTime += dt;
     if (state.level.phase === 'playing') {
       state.level.elapsedTime += dt;
+      if (state.level.timeLimit > 0 && state.level.elapsedTime >= state.level.timeLimit) {
+        finishLevel(false);
+      }
       state.alternator.timer += dt;
       if (state.alternator.timer >= state.alternator.interval) {
         switchAlternatorConfig();
@@ -775,7 +785,8 @@
       for (let b = 0; b < burstCount && state.ionParticles.length < maxIons; b++) {
         spawnIonParticle();
       }
-      state.ionSpawnTimer = state.level.number === 3 ? 0.95 : 1.25;
+      const progress = state.ionStats.passed / Math.max(1, state.level.requiredIons);
+      state.ionSpawnTimer = state.level.number === 3 ? Math.max(0.65, 0.95 - progress * 0.28) : 1.25;
     }
 
     const tubeHalfWidth = state.level.number === 1 ? 11 : 10;
@@ -1474,8 +1485,12 @@
     ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
     const focusPct = Math.round(state.ionFocus.coherence * 100);
+    const timeText =
+      state.level.timeLimit > 0
+        ? `TIME LEFT ${Math.max(0, state.level.timeLimit - state.level.elapsedTime).toFixed(1)}s`
+        : `TIME ${state.level.elapsedTime.toFixed(1)}s`;
     ctx.fillText(
-      `TIME ${state.level.elapsedTime.toFixed(1)}s  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed}/${state.level.requiredIons}  |  MISSED ${state.ionStats.missed}`,
+      `${timeText}  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed}/${state.level.requiredIons}  |  MISSED ${state.ionStats.missed}`,
       18,
       48
     );
