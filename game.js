@@ -41,6 +41,18 @@
     pulses: [],
     stars: [],
     motes: [],
+    selectedQuadrupole: 0,
+    hoveredQuadrupole: -1,
+    quadrupoles: [
+      { id: 1, label: 'Q1', alignment: 1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 2, label: 'Q2', alignment: -1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 3, label: 'Q3', alignment: 1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 4, label: 'Q4', alignment: -1, flash: 0, ring: 0, x: 0, y: 0 },
+    ],
+    ionFocus: {
+      coherence: 0.5,
+      netPolarity: 0,
+    },
   };
 
   function initStars() {
@@ -92,6 +104,51 @@
     }
 
     initStars();
+    updateQuadrupolePositions();
+  }
+
+  function updateQuadrupolePositions() {
+    const w = viewport.width;
+    const h = viewport.height;
+    const cx = w * 0.5;
+    const cy = h * 0.46;
+    const rx = Math.min(230, w * 0.26);
+    const ry = Math.min(145, h * 0.2);
+
+    const coords = [
+      { x: cx - rx, y: cy - ry },
+      { x: cx + rx, y: cy - ry },
+      { x: cx - rx, y: cy + ry },
+      { x: cx + rx, y: cy + ry },
+    ];
+
+    for (let i = 0; i < 4; i++) {
+      state.quadrupoles[i].x = coords[i].x;
+      state.quadrupoles[i].y = coords[i].y;
+    }
+  }
+
+  function adjustQuadrupole(index, delta) {
+    const q = state.quadrupoles[index];
+    if (!q) return;
+    const next = Math.max(-3, Math.min(3, q.alignment + delta));
+    if (next !== q.alignment) {
+      q.alignment = next;
+    }
+    // Always give tactile visual feedback on adjustment attempt
+    q.flash = 1.0;
+    q.ring = 1.0;
+  }
+
+  function getQuadrupoleAt(x, y) {
+    const hitRadius = 28;
+    for (let i = 0; i < state.quadrupoles.length; i++) {
+      const q = state.quadrupoles[i];
+      if (Math.hypot(x - q.x, y - q.y) <= hitRadius) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   // Keyboard listeners
@@ -99,6 +156,17 @@
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
+    }
+    if (!e.repeat) {
+      if (code === 'Digit1') state.selectedQuadrupole = 0;
+      else if (code === 'Digit2') state.selectedQuadrupole = 1;
+      else if (code === 'Digit3') state.selectedQuadrupole = 2;
+      else if (code === 'Digit4') state.selectedQuadrupole = 3;
+      else if (code === 'KeyQ' || code === 'Minus' || code === 'BracketLeft') {
+        adjustQuadrupole(state.selectedQuadrupole, -1);
+      } else if (code === 'KeyE' || code === 'Equal' || code === 'BracketRight') {
+        adjustQuadrupole(state.selectedQuadrupole, 1);
+      }
     }
     keys.add(code);
   });
@@ -117,17 +185,42 @@
     const rect = canvas.getBoundingClientRect();
     mouse.x = e.clientX - rect.left;
     mouse.y = e.clientY - rect.top;
+    state.hoveredQuadrupole = getQuadrupoleAt(mouse.x, mouse.y);
   }
 
   canvas.addEventListener('mousemove', updateMousePos);
 
   canvas.addEventListener('mousedown', (e) => {
+    updateMousePos(e);
+    const hitIdx = getQuadrupoleAt(mouse.x, mouse.y);
+    if (hitIdx !== -1) {
+      state.selectedQuadrupole = hitIdx;
+      if (e.button === 0) {
+        adjustQuadrupole(hitIdx, 1);
+      } else if (e.button === 2) {
+        adjustQuadrupole(hitIdx, -1);
+      }
+      return;
+    }
+
     if (e.button === 0) {
-      updateMousePos(e);
       mouse.down = true;
       mouse.justPressed = true;
     }
   });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    const hitIdx = getQuadrupoleAt(mouse.x, mouse.y);
+    if (hitIdx !== -1) {
+      e.preventDefault();
+      state.selectedQuadrupole = hitIdx;
+      adjustQuadrupole(hitIdx, e.deltaY < 0 ? 1 : -1);
+    }
+  }, { passive: false });
 
   window.addEventListener('mouseup', (e) => {
     if (e.button === 0) {
@@ -160,6 +253,21 @@
       state.frameCount = 0;
       state.fpsTimer = 0;
     }
+
+    // Update quadrupole feedback & ion focusing system
+    let sumAbs = 0;
+    let sumSigned = 0;
+    for (const q of state.quadrupoles) {
+      q.flash = Math.max(0, q.flash - dt * 3.2);
+      q.ring = Math.max(0, q.ring - dt * 2.1);
+      sumAbs += Math.abs(q.alignment);
+      sumSigned += q.alignment;
+    }
+    // Coherence peaks when quadrupoles are active and balanced (sumSigned near 0)
+    const activity = sumAbs / 12; // 0..1
+    const balance = 1 - Math.abs(sumSigned) / 12; // 0..1
+    state.ionFocus.coherence = Math.max(0.1, Math.min(1, activity * 0.65 + balance * 0.35));
+    state.ionFocus.netPolarity = sumSigned / 12; // -1..1
 
     // Update ambient motes
     for (const m of state.motes) {
@@ -450,27 +558,27 @@
     const h = viewport.height;
     const cx = w * 0.5;
     const cy = h * 0.46;
-    const rx = Math.min(230, w * 0.26);
-    const ry = Math.min(145, h * 0.2);
-
-    const positions = [
-      { x: cx - rx, y: cy - ry },
-      { x: cx + rx, y: cy - ry },
-      { x: cx - rx, y: cy + ry },
-      { x: cx + rx, y: cy + ry },
-    ];
 
     ctx.save();
 
-    for (let idx = 0; idx < positions.length; idx++) {
-      const q = positions[idx];
+    for (let idx = 0; idx < state.quadrupoles.length; idx++) {
+      const q = state.quadrupoles[idx];
+      const isSelected = state.selectedQuadrupole === idx;
+      const isHovered = state.hoveredQuadrupole === idx;
+      const absAlign = Math.abs(q.alignment);
+      const isPos = q.alignment > 0;
+      const isNeg = q.alignment < 0;
 
-      // Energy tether toward central crystal
-      const tetherAlpha = 0.16 + 0.1 * Math.sin(state.time * 3 + idx);
-      ctx.strokeStyle = idx % 2 === 0 ? `rgba(56, 189, 248, ${tetherAlpha})` : `rgba(168, 85, 247, ${tetherAlpha})`;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 6]);
-      ctx.lineDashOffset = -state.time * 24;
+      // Energy tether toward central crystal (affected by alignment)
+      const tetherAlpha = absAlign === 0 ? 0.08 : 0.14 + (absAlign / 3) * 0.28 + q.flash * 0.35;
+      ctx.strokeStyle = isPos
+        ? `rgba(34, 211, 238, ${tetherAlpha})`
+        : isNeg
+          ? `rgba(192, 132, 252, ${tetherAlpha})`
+          : `rgba(148, 163, 184, ${tetherAlpha})`;
+      ctx.lineWidth = 1 + (absAlign / 3) * 2 + q.flash * 1.5;
+      ctx.setLineDash(absAlign === 0 ? [4, 8] : [8, 5]);
+      ctx.lineDashOffset = (isNeg ? 1 : -1) * state.time * (18 + absAlign * 16);
       ctx.beginPath();
       ctx.moveTo(q.x, q.y);
       ctx.lineTo(cx, cy);
@@ -481,26 +589,63 @@
       ctx.save();
       ctx.translate(q.x, q.y);
 
-      ctx.fillStyle = '#0c132c';
-      ctx.strokeStyle = 'rgba(99, 102, 241, 0.7)';
+      // Expanding adjustment feedback ring
+      if (q.ring > 0) {
+        const ringR = 22 + (1 - q.ring) * 28;
+        ctx.strokeStyle = isNeg
+          ? `rgba(192, 132, 252, ${q.ring * 0.85})`
+          : `rgba(34, 211, 238, ${q.ring * 0.85})`;
+        ctx.lineWidth = 2.5 * q.ring;
+        ctx.beginPath();
+        ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Selection / hover ring
+      if (isSelected || isHovered) {
+        ctx.strokeStyle = isHovered ? 'rgba(224, 242, 254, 0.85)' : 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = isHovered ? 2 : 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 25, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = q.flash > 0 ? `rgba(30, 58, 138, ${0.7 + q.flash * 0.3})` : '#0c132c';
+      ctx.strokeStyle = isPos ? '#22d3ee' : isNeg ? '#c084fc' : 'rgba(99, 102, 241, 0.65)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // 4 magnetic poles
+      // 4 magnetic poles (spin speed & direction reflect alignment)
+      const spinDir = isNeg ? -1 : 1;
+      const spinSpeed = 0.5 + absAlign * 0.75;
       for (let p = 0; p < 4; p++) {
-        const a = (p * Math.PI) / 2 + state.time * 0.9 * (idx % 2 === 0 ? 1 : -1);
+        const a = (p * Math.PI) / 2 + state.time * spinSpeed * spinDir;
         const px = Math.cos(a) * 14;
         const py = Math.sin(a) * 14;
-        ctx.fillStyle = p % 2 === 0 ? '#22d3ee' : '#a855f7';
-        ctx.shadowColor = p % 2 === 0 ? '#22d3ee' : '#a855f7';
-        ctx.shadowBlur = 8;
+        ctx.fillStyle = isPos ? '#22d3ee' : isNeg ? '#c084fc' : '#64748b';
+        ctx.shadowColor = isPos ? '#22d3ee' : isNeg ? '#c084fc' : 'transparent';
+        ctx.shadowBlur = absAlign > 0 ? 8 + q.flash * 8 : 0;
         ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.shadowBlur = 0;
+
+      // Alignment value inside core
+      const alignText = q.alignment > 0 ? `+${q.alignment}` : `${q.alignment}`;
+      ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isPos ? '#e0f2fe' : isNeg ? '#f5d0fe' : '#94a3b8';
+      ctx.fillText(alignText, 0, 1);
+
+      // Device label below
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = isSelected ? '#e0f2fe' : 'rgba(148, 163, 184, 0.8)';
+      ctx.fillText(q.label, 0, 34);
 
       ctx.restore();
     }
@@ -545,15 +690,17 @@
     }
     ctx.restore();
 
-    // Glowing Crystal at the pivot
-    const pulse = 1 + 0.08 * Math.sin(state.time * 3.2);
-    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, 56 * pulse);
-    aura.addColorStop(0, 'rgba(103, 232, 249, 0.65)');
-    aura.addColorStop(0.45, 'rgba(168, 85, 247, 0.28)');
+    // Glowing Crystal at the pivot (scaled by ionFocus.coherence)
+    const coherence = state.ionFocus.coherence;
+    const pulse = 1 + (0.06 + coherence * 0.06) * Math.sin(state.time * (2.6 + coherence * 2));
+    const auraRadius = (42 + coherence * 40) * pulse;
+    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, auraRadius);
+    aura.addColorStop(0, `rgba(103, 232, 249, ${0.45 + coherence * 0.4})`);
+    aura.addColorStop(0.45, `rgba(168, 85, 247, ${0.18 + coherence * 0.25})`);
     aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(0, 0, 56 * pulse, 0, Math.PI * 2);
+    ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
     ctx.fill();
 
     // Crystal facets
@@ -666,8 +813,9 @@
 
     ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
     ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+    const focusPct = Math.round(state.ionFocus.coherence * 100);
     ctx.fillText(
-      `FPS ${state.fps}  |  ${Math.round(viewport.width)}x${Math.round(viewport.height)}  |  WASD / Arrows: Move  |  Mouse / Space: Pulse`,
+      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  WASD: Move  |  [1-4] Select, Q/E or Click/Right-Click: Align Quadrupole`,
       18,
       48
     );
