@@ -82,6 +82,7 @@
       maxAngle: 0.45,
       crystalPos: 0, // -1 (left) to +1 (right)
       crystalVel: 0,
+      warningCooldown: 0,
     },
     ionFocus: {
       coherence: 0.5,
@@ -435,7 +436,28 @@
     return t * t * (3 - 2 * t);
   }
 
+  let audioCtx = null;
   function getQuadrupoleAt(x, y) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(340, audioCtx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.16);
+    } catch {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
     const hitRadius = 28;
     for (let i = 0; i < state.quadrupoles.length; i++) {
       const q = state.quadrupoles[i];
@@ -653,6 +675,15 @@
     state.time += dt;
     state.solar.cycleTime += dt;
     if (state.level.phase === 'playing') {
+      state.beam.warningCooldown = Math.max(0, state.beam.warningCooldown - dt);
+      const isUnstable =
+        state.level.crystalStability <= 30 ||
+        (state.level.number === 4 && Math.abs(state.beam.crystalPos) > 0.65);
+      if (isUnstable && state.beam.warningCooldown <= 0) {
+        playUnstableWarningTone();
+        state.beam.warningCooldown = 0.9;
+      }
+    }
       state.level.elapsedTime += dt;
       if (state.level.timeLimit > 0 && state.level.elapsedTime >= state.level.timeLimit) {
         finishLevel(false);
@@ -889,6 +920,15 @@
         spawnIonFeedback(px, py, false);
         state.ionParticles.splice(i, 1);
         if (state.level.phase === 'playing') {
+      state.beam.warningCooldown = Math.max(0, state.beam.warningCooldown - dt);
+      const isUnstable =
+        state.level.crystalStability <= 30 ||
+        (state.level.number === 4 && Math.abs(state.beam.crystalPos) > 0.65);
+      if (isUnstable && state.beam.warningCooldown <= 0) {
+        playUnstableWarningTone();
+        state.beam.warningCooldown = 0.9;
+      }
+    }
           state.level.crystalStability = Math.max(0, state.level.crystalStability - 18);
           if (state.level.crystalStability <= 0) {
             finishLevel(false);
@@ -906,6 +946,15 @@
         spawnIonFeedback(px, py, true);
         state.ionParticles.splice(i, 1);
         if (state.level.phase === 'playing') {
+      state.beam.warningCooldown = Math.max(0, state.beam.warningCooldown - dt);
+      const isUnstable =
+        state.level.crystalStability <= 30 ||
+        (state.level.number === 4 && Math.abs(state.beam.crystalPos) > 0.65);
+      if (isUnstable && state.beam.warningCooldown <= 0) {
+        playUnstableWarningTone();
+        state.beam.warningCooldown = 0.9;
+      }
+    }
           state.level.crystalStability = Math.min(100, state.level.crystalStability + 4);
           state.solar.energy = Math.min(100, state.solar.energy + 6);
           state.energyPopups.push({
@@ -1575,10 +1624,52 @@
     ctx.stroke();
 
     const fillW = Math.max(0, (stab / 100) * (barW - 2));
-    ctx.fillStyle = stab > 50 ? '#22d3ee' : stab > 25 ? '#f59e0b' : '#f43f5e';
+    ctx.fillStyle = stab > 60 ? '#34d399' : stab > 30 ? '#fbbf24' : '#f43f5e';
     ctx.beginPath();
     ctx.roundRect(bx + 1, by + 1, fillW, barH - 2, 4);
     ctx.fill();
+
+    // Level 4: Crystal Balance & Distance from Beam Centre
+    if (state.level.number === 4) {
+      const distPct = Math.round(state.beam.crystalPos * 100);
+      const absPos = Math.abs(state.beam.crystalPos);
+      const balStatus = absPos <= 0.3 ? 'CENTERED' : absPos <= 0.65 ? 'DRIFTING' : 'CRITICAL';
+      const balColor = absPos <= 0.3 ? '#34d399' : absPos <= 0.65 ? '#fbbf24' : '#f43f5e';
+
+      ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = balColor;
+      ctx.textAlign = 'right';
+      ctx.fillText(`BEAM BALANCE: ${balStatus} (${distPct > 0 ? '+' : ''}${distPct}%)`, viewport.width - 20, 56);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, 62, barW, 8, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Center tick
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(bx + barW * 0.5, 61);
+      ctx.lineTo(bx + barW * 0.5, 71);
+      ctx.stroke();
+
+      // Crystal position marker
+      const markerPos = bx + barW * 0.5 + state.beam.crystalPos * (barW * 0.46);
+      ctx.fillStyle = balColor;
+      ctx.beginPath();
+      ctx.arc(markerPos, 66, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (stab <= 30 || (state.level.number === 4 && Math.abs(state.beam.crystalPos) > 0.65)) {
+      ctx.font = '700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.65 + 0.35 * Math.sin(state.time * 8)})`;
+      ctx.textAlign = 'right';
+      ctx.fillText('⚠ CRYSTAL UNSTABLE', viewport.width - 20, state.level.number === 4 ? 86 : 56);
+    }
 
     // Solar Cycle & Available Energy indicator (top-left, below stats)
     const solarPhase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
