@@ -84,8 +84,10 @@
       phase: 'playing', // 'playing' | 'won' | 'lost'
       requiredIons: 8,
       crystalStability: 100,
+      elapsedTime: 0,
       score: 0,
       level2Unlocked: false,
+      level3Unlocked: false,
     },
     tutorial: {
       step: 0, // 0: select, 1: align, 2: guide & protect, 3: done
@@ -214,25 +216,48 @@
   }
 
   function calculateScore() {
+    const timeBonus = Math.max(0, 600 - Math.round(state.level.elapsedTime * 8));
+    const energyBonus = Math.round(state.solar.energy * 3);
     const raw =
       state.ionStats.passed * 150 +
-      Math.round(state.level.crystalStability * 10) -
+      Math.round(state.level.crystalStability * 10) +
+      timeBonus +
+      energyBonus -
       state.ionStats.missed * 50;
     return Math.max(0, raw);
+  }
+
+  function getPerformanceRating() {
+    const stab = state.level.crystalStability;
+    const missed = state.ionStats.missed;
+    if (stab >= 85 && missed <= 1) return 'S';
+    if (stab >= 65 && missed <= 3) return 'A';
+    if (stab >= 40) return 'B';
+    return 'C';
   }
 
   function finishLevel(won) {
     if (state.level.phase !== 'playing') return;
     state.level.phase = won ? 'won' : 'lost';
     state.level.score = calculateScore();
+    const rating = won ? getPerformanceRating() : 'F';
 
     overlayBadge.textContent = `LEVEL ${state.level.number}`;
     if (won) {
-      state.level.level2Unlocked = true;
+      if (state.level.number === 1) {
+        state.level.level2Unlocked = true;
+        unlockLevel2Btn.textContent = 'Unlock Level 2';
+        unlockLevel2Btn.classList.remove('hidden');
+      } else if (state.level.number === 2) {
+        state.level.level3Unlocked = true;
+        unlockLevel2Btn.textContent = 'Unlock Level 3';
+        unlockLevel2Btn.classList.remove('hidden');
+      } else {
+        unlockLevel2Btn.classList.add('hidden');
+      }
       overlayTitle.textContent = `${state.level.name} Complete`;
       overlaySubtitle.textContent =
         'All required ions have been guided through the winding tube and the crystal remains stable.';
-      unlockLevel2Btn.classList.remove('hidden');
       retryLevelBtn.textContent = `Replay Level ${state.level.number}`;
     } else {
       overlayTitle.textContent = 'Crystal Destabilized';
@@ -243,20 +268,27 @@
     }
 
     overlayStats.innerHTML =
+      `Time: ${state.level.elapsedTime.toFixed(1)}s<br>` +
       `Ions Guided: ${state.ionStats.passed} / ${state.level.requiredIons}<br>` +
       `Ions Missed: ${state.ionStats.missed}<br>` +
       `Crystal Stability: ${Math.round(state.level.crystalStability)}%<br>` +
-      `Final Score: ${state.level.score}`;
+      `Rating: ${rating}  |  Final Score: ${state.level.score}`;
 
     overlay.classList.remove('hidden');
   }
 
   function resetLevel(levelNumber = 1) {
     state.level.number = levelNumber;
-    state.level.name = levelNumber === 1 ? 'Observatory Awakening' : 'Shifting Shadows';
+    state.level.name =
+      levelNumber === 1
+        ? 'Observatory Awakening'
+        : levelNumber === 2
+          ? 'Shifting Shadows'
+          : 'Eclipse Horizon';
     state.level.phase = 'playing';
-    state.level.requiredIons = levelNumber === 1 ? 8 : 12;
+    state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : 15;
     state.level.crystalStability = 100;
+    state.level.elapsedTime = 0;
     state.level.score = 0;
 
     state.ionParticles = [];
@@ -295,7 +327,7 @@
   }
 
   unlockLevel2Btn.addEventListener('click', () => {
-    resetLevel(2);
+    resetLevel(state.level.number + 1);
   });
 
   retryLevelBtn.addEventListener('click', () => {
@@ -522,6 +554,9 @@
   function update(dt) {
     state.time += dt;
     state.solar.cycleTime += dt;
+    if (state.level.phase === 'playing') {
+      state.level.elapsedTime += dt;
+    }
 
     // Update solar penumbra & available energy
     const coreShadow = getPenumbraIntensity(viewport.width * 0.5, viewport.height * 0.46);
@@ -1322,7 +1357,7 @@
     ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
     const focusPct = Math.round(state.ionFocus.coherence * 100);
     ctx.fillText(
-      `FPS ${state.fps}  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed}/${state.level.requiredIons}  |  MISSED ${state.ionStats.missed}`,
+      `TIME ${state.level.elapsedTime.toFixed(1)}s  |  ION FOCUS ${focusPct}%  |  IONS ${state.ionStats.passed}/${state.level.requiredIons}  |  MISSED ${state.ionStats.missed}`,
       18,
       48
     );
