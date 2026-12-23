@@ -75,7 +75,9 @@
       energy: 100,
       coreShadow: 0,
       warningActive: false,
+      lowEnergyFlash: 0,
     },
+    energyPopups: [],
     level: {
       number: 1,
       name: 'Observatory Awakening',
@@ -164,17 +166,46 @@
     }
   }
 
+  const ADJUST_ENERGY_COST = 8;
+
   function adjustQuadrupole(index, delta) {
     if (state.level.phase !== 'playing') return;
     const q = state.quadrupoles[index];
     if (!q) return;
     const next = Math.max(-3, Math.min(3, q.alignment + delta));
-    if (next !== q.alignment) {
-      q.alignment = next;
+    if (next === q.alignment) {
+      q.flash = 0.5;
+      return;
     }
-    // Always give tactile visual feedback on adjustment attempt
+
+    if (state.solar.energy < ADJUST_ENERGY_COST) {
+      state.solar.lowEnergyFlash = 1.0;
+      q.flash = 0.6;
+      state.energyPopups.push({
+        x: q.x,
+        y: q.y - 26,
+        text: 'LOW ENERGY',
+        life: 0,
+        maxLife: 0.9,
+        color: '#f43f5e',
+      });
+      return;
+    }
+
+    state.solar.energy = Math.max(0, state.solar.energy - ADJUST_ENERGY_COST);
+    q.alignment = next;
+    // Always give tactile visual feedback on adjustment
     q.flash = 1.0;
     q.ring = 1.0;
+
+    state.energyPopups.push({
+      x: q.x,
+      y: q.y - 26,
+      text: `-${ADJUST_ENERGY_COST}%`,
+      life: 0,
+      maxLife: 0.85,
+      color: '#fbbf24',
+    });
 
     if (state.tutorial.step < 2) {
       state.tutorial.step = 2;
@@ -230,6 +261,9 @@
 
     state.ionParticles = [];
     state.ionFeedback = [];
+    state.energyPopups = [];
+    state.solar.energy = 100;
+    state.solar.lowEnergyFlash = 0;
     state.ionSpawnTimer = 0.4;
     state.ionStats.passed = 0;
     state.ionStats.missed = 0;
@@ -483,12 +517,13 @@
     // Update solar penumbra & available energy
     const coreShadow = getPenumbraIntensity(viewport.width * 0.5, viewport.height * 0.46);
     state.solar.coreShadow = coreShadow;
-    if (coreShadow > 0.25) {
-      state.solar.energy = Math.max(15, state.solar.energy - coreShadow * 18 * dt);
+    state.solar.lowEnergyFlash = Math.max(0, state.solar.lowEnergyFlash - dt * 2.5);
+    if (coreShadow > 0.35) {
+      state.solar.energy = Math.max(10, state.solar.energy - coreShadow * 10 * dt);
     } else {
-      state.solar.energy = Math.min(100, state.solar.energy + 14 * dt);
+      state.solar.energy = Math.min(100, state.solar.energy + 10 * dt);
     }
-    state.solar.warningActive = coreShadow > 0.22 || state.solar.energy < 35;
+    state.solar.warningActive = coreShadow > 0.25 || state.solar.energy < 25;
 
     // FPS counter
     state.frameCount++;
@@ -664,10 +699,29 @@
         state.ionParticles.splice(i, 1);
         if (state.level.phase === 'playing') {
           state.level.crystalStability = Math.min(100, state.level.crystalStability + 4);
+          state.solar.energy = Math.min(100, state.solar.energy + 6);
+          state.energyPopups.push({
+            x: px - 18,
+            y: py - 14,
+            text: '+6%',
+            life: 0,
+            maxLife: 0.85,
+            color: '#22d3ee',
+          });
           if (state.ionStats.passed >= state.level.requiredIons) {
             finishLevel(true);
           }
         }
+      }
+    }
+
+    // Update energy consumption / recharge popups
+    for (let i = state.energyPopups.length - 1; i >= 0; i--) {
+      const pop = state.energyPopups[i];
+      pop.life += dt;
+      pop.y -= 26 * dt;
+      if (pop.life >= pop.maxLife) {
+        state.energyPopups.splice(i, 1);
       }
     }
 
@@ -1365,6 +1419,19 @@
     ctx.restore();
   }
 
+  function renderEnergyPopups() {
+    ctx.save();
+    ctx.font = '700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    for (const pop of state.energyPopups) {
+      const alpha = 1 - pop.life / pop.maxLife;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.restore();
+  }
+
   function render() {
     renderBackground();
     renderObservatoryDome();
@@ -1374,6 +1441,7 @@
     renderTiltingBeamAndCrystal();
     renderPulses();
     renderPlayer();
+    renderEnergyPopups();
     renderReticle();
     renderHUD();
     renderTutorial();
