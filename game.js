@@ -357,7 +357,9 @@
           ? 'Shifting Shadows'
           : levelNumber === 3
             ? 'Ion Storm'
-            : 'Crystal Balance';
+            : levelNumber === 4
+              ? 'Crystal Balance'
+              : 'Eclipse Finale';
     state.level.phase = 'playing';
     state.level.requiredIons = levelNumber === 1 ? 8 : levelNumber === 2 ? 12 : levelNumber === 3 ? 18 : 16;
     state.level.crystalStability = 100;
@@ -1067,6 +1069,33 @@
       ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Level 5: Impressive Total Solar Eclipse in the upper observatory sky
+    if (state.level.number === 5) {
+      const ex = w * 0.5;
+      const ey = h * 0.24;
+      const eclipseR = Math.min(w, h) * 0.11;
+      const coronaPulse = 1 + 0.06 * Math.sin(state.time * 1.8);
+
+      const corona = ctx.createRadialGradient(ex, ey, eclipseR * 0.85, ex, ey, eclipseR * 3.1 * coronaPulse);
+      corona.addColorStop(0, 'rgba(224, 242, 254, 0.85)');
+      corona.addColorStop(0.25, 'rgba(56, 189, 248, 0.38)');
+      corona.addColorStop(0.55, 'rgba(168, 85, 247, 0.18)');
+      corona.addColorStop(1, 'rgba(4, 6, 18, 0)');
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(ex, ey, eclipseR * 3.1 * coronaPulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dark lunar disc
+      ctx.fillStyle = '#03040c';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ex, ey, eclipseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   function renderObservatoryDome() {
@@ -1146,8 +1175,8 @@
     drawBalcony(false);
     drawBalcony(true);
 
-    // Additional floating observatory platforms in Level 2: Shifting Shadows
-    if (state.level.number === 2) {
+    // Additional floating observatory platforms in Level 2+
+    if (state.level.number >= 2) {
       const platforms = [
         { x: w * 0.24, y: h * 0.72, pw: 110 },
         { x: w * 0.76, y: h * 0.72, pw: 110 },
@@ -1168,6 +1197,25 @@
         ctx.beginPath();
         ctx.moveTo(-plat.pw * 0.4, -8);
         ctx.lineTo(plat.pw * 0.4, -8);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Level 5: Glowing energy pylons flanking the observatory
+    if (state.level.number === 5) {
+      const pylons = [w * 0.14, w * 0.86];
+      for (const px of pylons) {
+        ctx.save();
+        const beamGrad = ctx.createLinearGradient(px, h * 0.15, px, h * 0.85);
+        beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+        beamGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.22)');
+        beamGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        ctx.strokeStyle = beamGrad;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(px, h * 0.15);
+        ctx.lineTo(px, h * 0.85);
         ctx.stroke();
         ctx.restore();
       }
