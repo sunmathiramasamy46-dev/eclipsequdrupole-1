@@ -52,11 +52,16 @@
     selectedQuadrupole: 0,
     hoveredQuadrupole: -1,
     quadrupoles: [
-      { id: 1, label: 'Q1', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 2, label: 'Q2', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 3, label: 'Q3', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, x: 0, y: 0 },
-      { id: 4, label: 'Q4', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, x: 0, y: 0 },
+      { id: 1, label: 'Q1', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, cooldown: 0, x: 0, y: 0 },
+      { id: 2, label: 'Q2', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, cooldown: 0, x: 0, y: 0 },
+      { id: 3, label: 'Q3', alignment: 1, configA: 1, configB: -1, flash: 0, ring: 0, cooldown: 0, x: 0, y: 0 },
+      { id: 4, label: 'Q4', alignment: -1, configA: -1, configB: 1, flash: 0, ring: 0, cooldown: 0, x: 0, y: 0 },
     ],
+    resourceStats: {
+      adjustments: 0,
+      energySpent: 0,
+      inefficient: 0,
+    },
     alternator: {
       activeConfig: 'A', // 'A' | 'B'
       interval: 3.0,
@@ -184,14 +189,38 @@
   }
 
   const ADJUST_ENERGY_COST = 8;
+  const ADJUST_COOLDOWN = 0.45;
 
   function adjustQuadrupole(index, delta) {
     if (state.level.phase !== 'playing') return;
     const q = state.quadrupoles[index];
     if (!q) return;
+
+    if (q.cooldown > 0) {
+      state.resourceStats.inefficient++;
+      state.energyPopups.push({
+        x: q.x,
+        y: q.y - 26,
+        text: 'COOLDOWN',
+        life: 0,
+        maxLife: 0.7,
+        color: '#94a3b8',
+      });
+      return;
+    }
+
     const next = Math.max(-3, Math.min(3, q.alignment + delta));
     if (next === q.alignment) {
       q.flash = 0.5;
+      state.resourceStats.inefficient++;
+      state.energyPopups.push({
+        x: q.x,
+        y: q.y - 26,
+        text: 'AT LIMIT',
+        life: 0,
+        maxLife: 0.75,
+        color: '#f59e0b',
+      });
       return;
     }
 
@@ -210,7 +239,10 @@
     }
 
     state.solar.energy = Math.max(0, state.solar.energy - ADJUST_ENERGY_COST);
+    state.resourceStats.adjustments++;
+    state.resourceStats.energySpent += ADJUST_ENERGY_COST;
     q.alignment = next;
+    q.cooldown = ADJUST_COOLDOWN;
     if (state.alternator.activeConfig === 'A') {
       q.configA = next;
     } else {
@@ -338,7 +370,11 @@
       state.quadrupoles[i].alignment = defaultsA[i];
       state.quadrupoles[i].flash = 0;
       state.quadrupoles[i].ring = 0;
+      state.quadrupoles[i].cooldown = 0;
     }
+    state.resourceStats.adjustments = 0;
+    state.resourceStats.energySpent = 0;
+    state.resourceStats.inefficient = 0;
     state.alternator.activeConfig = 'A';
     state.alternator.timer = 0;
 
@@ -638,6 +674,7 @@
     for (const q of state.quadrupoles) {
       q.flash = Math.max(0, q.flash - dt * 3.2);
       q.ring = Math.max(0, q.ring - dt * 2.1);
+      q.cooldown = Math.max(0, q.cooldown - dt);
       sumAbs += Math.abs(q.alignment);
       sumSigned += q.alignment;
     }
@@ -1544,6 +1581,17 @@
     ctx.beginPath();
     ctx.roundRect(19, 130, Math.max(2, altPct * 178), 3, 1.5);
     ctx.fill();
+
+    // Resource usage & efficiency stats
+    const totalAttempts = state.resourceStats.adjustments + state.resourceStats.inefficient;
+    const effPct = totalAttempts > 0 ? Math.round((state.resourceStats.adjustments / totalAttempts) * 100) : 100;
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = effPct >= 80 ? 'rgba(52, 211, 153, 0.9)' : 'rgba(251, 191, 36, 0.9)';
+    ctx.fillText(
+      `ADJ: ${state.resourceStats.adjustments}  |  SPENT: ${state.resourceStats.energySpent}%  |  EFFICIENCY: ${effPct}%`,
+      18,
+      150
+    );
 
     ctx.restore();
   }
