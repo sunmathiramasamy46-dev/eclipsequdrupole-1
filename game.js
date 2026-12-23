@@ -326,7 +326,10 @@
       } else {
         unlockLevel2Btn.classList.add('hidden');
       }
-      overlayTitle.textContent = `${state.level.name} Complete`;
+      overlayTitle.textContent =
+        state.level.number === 5
+          ? 'Eclipse Finale Mastered — G1349 Complete!'
+          : `${state.level.name} Complete`;
       overlaySubtitle.textContent =
         'All required ions have been guided through the winding tube and the crystal remains stable.';
       retryLevelBtn.textContent = `Replay Level ${state.level.number}`;
@@ -1942,6 +1945,18 @@
     renderPulses();
     renderPlayer();
     renderEnergyPopups();
+    // Level 5 completion radiant shockwave
+    if (state.level.number === 5 && state.level.phase === 'won') {
+      const r = 40 + ((state.time * 180) % Math.max(viewport.width, viewport.height));
+      ctx.save();
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(viewport.width * 0.5, viewport.height * 0.46, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     renderReticle();
     renderHUD();
     renderTutorial();
