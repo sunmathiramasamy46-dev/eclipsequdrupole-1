@@ -69,6 +69,13 @@
       missed: 0,
     },
     obstacles: [],
+    solar: {
+      cycleTime: 0,
+      cycleDuration: 22,
+      energy: 100,
+      coreShadow: 0,
+      warningActive: false,
+    },
     level: {
       number: 1,
       name: 'Observatory Awakening',
@@ -261,6 +268,25 @@
     resetLevel(state.level.number);
   });
 
+  function getPenumbraIntensity(x, y) {
+    const w = viewport.width;
+    const h = viewport.height;
+    const phase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
+    // Sweeps smoothly from -0.25w to 1.25w and back
+    const sweepX = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
+    const sweepY = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
+    const radiusX = Math.max(150, w * 0.22);
+    const radiusY = Math.max(220, h * 0.48);
+
+    const dx = (x - sweepX) / radiusX;
+    const dy = (y - sweepY) / radiusY;
+    const dist = Math.hypot(dx, dy);
+    if (dist >= 1) return 0;
+    // Smoothstep falloff for soft penumbra edges
+    const t = 1 - dist;
+    return t * t * (3 - 2 * t);
+  }
+
   function getQuadrupoleAt(x, y) {
     const hitRadius = 28;
     for (let i = 0; i < state.quadrupoles.length; i++) {
@@ -452,6 +478,17 @@
 
   function update(dt) {
     state.time += dt;
+    state.solar.cycleTime += dt;
+
+    // Update solar penumbra & available energy
+    const coreShadow = getPenumbraIntensity(viewport.width * 0.5, viewport.height * 0.46);
+    state.solar.coreShadow = coreShadow;
+    if (coreShadow > 0.25) {
+      state.solar.energy = Math.max(15, state.solar.energy - coreShadow * 18 * dt);
+    } else {
+      state.solar.energy = Math.min(100, state.solar.energy + 14 * dt);
+    }
+    state.solar.warningActive = coreShadow > 0.22 || state.solar.energy < 35;
 
     // FPS counter
     state.frameCount++;
@@ -570,17 +607,19 @@
     const tubeHalfWidth = state.level.number === 1 ? 11 : 10;
     for (let i = state.ionParticles.length - 1; i >= 0; i--) {
       const ion = state.ionParticles[i];
-      ion.t += ion.speed * dt;
+      const prevPos = evalIonTube(Math.min(1, ion.t));
+      const shadow = getPenumbraIntensity(prevPos.x, prevPos.y);
+      ion.t += ion.speed * (1 - shadow * 0.28) * dt;
 
       // Determine active quadrupole segment (Q1..Q4 along t = 0..1)
       const qIdx = Math.min(3, Math.floor(ion.t * 4));
       const q = state.quadrupoles[qIdx];
 
-      // Quadrupole-based focusing:
-      // Positive alignment focuses toward centerline; negative defocuses; coherence dampens oscillation
+      // Quadrupole-based focusing + penumbra shadow turbulence
       const focusPull = -ion.offset * (1.8 + q.alignment * 1.4 + state.ionFocus.coherence * 2.2);
       const driftPush = q.alignment < 0 ? Math.sign(ion.offset || 1) * Math.abs(q.alignment) * 18 : 0;
-      ion.vOffset += (focusPull + driftPush) * dt;
+      const shadowDrift = shadow * Math.sin(state.time * 3.5 + i) * 16;
+      ion.vOffset += (focusPull + driftPush + shadowDrift) * dt;
       ion.vOffset *= Math.exp(-(2.2 + state.ionFocus.coherence * 2.5) * dt);
       ion.offset += ion.vOffset * dt;
 
@@ -1181,6 +1220,32 @@
     ctx.restore();
   }
 
+  function renderPenumbraShadows() {
+    const w = viewport.width;
+    const h = viewport.height;
+    const phase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
+    const sweepX = w * (0.5 + 0.72 * Math.sin(phase * Math.PI * 2 - Math.PI * 0.5));
+    const sweepY = h * 0.45 + Math.cos(phase * Math.PI * 2) * h * 0.08;
+    const radiusX = Math.max(150, w * 0.22);
+    const radiusY = Math.max(220, h * 0.48);
+
+    ctx.save();
+    ctx.translate(sweepX, sweepY);
+    ctx.scale(1, radiusY / radiusX);
+
+    const grad = ctx.createRadialGradient(0, 0, radiusX * 0.15, 0, 0, radiusX);
+    grad.addColorStop(0, 'rgba(3, 4, 14, 0.72)');
+    grad.addColorStop(0.55, 'rgba(15, 10, 38, 0.42)');
+    grad.addColorStop(0.85, 'rgba(88, 28, 135, 0.14)');
+    grad.addColorStop(1, 'rgba(3, 4, 14, 0)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, radiusX, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function renderHUD() {
     ctx.save();
     ctx.font = '600 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
@@ -1222,6 +1287,49 @@
     ctx.roundRect(bx + 1, by + 1, fillW, barH - 2, 4);
     ctx.fill();
 
+    // Solar Cycle & Available Energy indicator (top-left, below stats)
+    const solarPhase = (state.solar.cycleTime % state.solar.cycleDuration) / state.solar.cycleDuration;
+    const energy = state.solar.energy;
+    const warn = state.solar.warningActive;
+    const solarLabel =
+      state.solar.coreShadow > 0.45
+        ? 'ECLIPSE PENUMBRA'
+        : state.solar.coreShadow > 0.15
+          ? 'PENUMBRA TRANSIT'
+          : 'SOLAR FULL LIGHT';
+
+    ctx.textAlign = 'left';
+    ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = warn
+      ? `rgba(251, 191, 36, ${0.7 + 0.3 * Math.sin(state.time * 6)})`
+      : 'rgba(148, 163, 184, 0.9)';
+    ctx.fillText(
+      `SOLAR CYCLE: ${solarLabel}  |  ENERGY ${Math.round(energy)}%${warn ? '  [PENUMBRA WARNING]' : ''}`,
+      18,
+      70
+    );
+
+    // Mini solar cycle progress bar
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.strokeStyle = warn ? 'rgba(251, 191, 36, 0.6)' : 'rgba(99, 102, 241, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(18, 78, 180, 6, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = warn ? '#f59e0b' : '#38bdf8';
+    ctx.beginPath();
+    ctx.roundRect(19, 79, Math.max(2, (energy / 100) * 178), 4, 2);
+    ctx.fill();
+
+    // Solar cycle phase marker
+    const markerX = 19 + solarPhase * 178;
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(markerX, 81, 3, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 
@@ -1260,6 +1368,7 @@
   function render() {
     renderBackground();
     renderObservatoryDome();
+    renderPenumbraShadows();
     renderIonTube();
     renderQuadrupoles();
     renderTiltingBeamAndCrystal();
