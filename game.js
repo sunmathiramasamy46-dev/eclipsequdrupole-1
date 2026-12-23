@@ -68,6 +68,7 @@
       passed: 0,
       missed: 0,
     },
+    obstacles: [],
     level: {
       number: 1,
       name: 'Observatory Awakening',
@@ -214,7 +215,7 @@
 
   function resetLevel(levelNumber = 1) {
     state.level.number = levelNumber;
-    state.level.name = levelNumber === 1 ? 'Observatory Awakening' : 'Harmonic Resonance';
+    state.level.name = levelNumber === 1 ? 'Observatory Awakening' : 'Shifting Shadows';
     state.level.phase = 'playing';
     state.level.requiredIons = levelNumber === 1 ? 8 : 12;
     state.level.crystalStability = 100;
@@ -225,6 +226,15 @@
     state.ionSpawnTimer = 0.4;
     state.ionStats.passed = 0;
     state.ionStats.missed = 0;
+
+    if (levelNumber === 2) {
+      state.obstacles = [
+        { t: 0.34, phase: 0, speed: 1.9, amplitude: 6.5, radius: 4.5 },
+        { t: 0.72, phase: Math.PI * 0.8, speed: 2.2, amplitude: 6.5, radius: 4.5 },
+      ];
+    } else {
+      state.obstacles = [];
+    }
 
     const defaults = [1, -1, 1, -1];
     for (let i = 0; i < 4; i++) {
@@ -262,39 +272,64 @@
     return -1;
   }
 
-  function getIonTubePoints() {
+  function getIonTubeSegments() {
     const w = viewport.width;
     const h = viewport.height;
-    return {
-      p0: { x: w * 0.08, y: h * 0.2 },
-      p1: { x: w * 0.32, y: h * 0.08 },
-      p2: { x: w * 0.68, y: h * 0.36 },
-      p3: { x: w * 0.92, y: h * 0.22 },
-    };
+    if (state.level.number === 1) {
+      return [
+        {
+          p0: { x: w * 0.08, y: h * 0.2 },
+          p1: { x: w * 0.32, y: h * 0.08 },
+          p2: { x: w * 0.68, y: h * 0.36 },
+          p3: { x: w * 0.92, y: h * 0.22 },
+        },
+      ];
+    }
+    // Level 2: Shifting Shadows — two-segment winding path
+    return [
+      {
+        p0: { x: w * 0.06, y: h * 0.24 },
+        p1: { x: w * 0.24, y: h * 0.06 },
+        p2: { x: w * 0.36, y: h * 0.68 },
+        p3: { x: w * 0.52, y: h * 0.26 },
+      },
+      {
+        p0: { x: w * 0.52, y: h * 0.26 },
+        p1: { x: w * 0.66, y: h * 0.04 },
+        p2: { x: w * 0.76, y: h * 0.56 },
+        p3: { x: w * 0.94, y: h * 0.22 },
+      },
+    ];
   }
 
   function evalIonTube(t) {
-    const { p0, p1, p2, p3 } = getIonTubePoints();
-    const mt = 1 - t;
+    const segments = getIonTubeSegments();
+    const count = segments.length;
+    const scaled = Math.max(0, Math.min(0.9999, t)) * count;
+    const segIdx = Math.floor(scaled);
+    const localT = scaled - segIdx;
+    const { p0, p1, p2, p3 } = segments[segIdx];
+
+    const mt = 1 - localT;
     const x =
       mt * mt * mt * p0.x +
-      3 * mt * mt * t * p1.x +
-      3 * mt * t * t * p2.x +
-      t * t * t * p3.x;
+      3 * mt * mt * localT * p1.x +
+      3 * mt * localT * localT * p2.x +
+      localT * localT * localT * p3.x;
     const y =
       mt * mt * mt * p0.y +
-      3 * mt * mt * t * p1.y +
-      3 * mt * t * t * p2.y +
-      t * t * t * p3.y;
+      3 * mt * mt * localT * p1.y +
+      3 * mt * localT * localT * p2.y +
+      localT * localT * localT * p3.y;
 
     const dx =
       3 * mt * mt * (p1.x - p0.x) +
-      6 * mt * t * (p2.x - p1.x) +
-      3 * t * t * (p3.x - p2.x);
+      6 * mt * localT * (p2.x - p1.x) +
+      3 * localT * localT * (p3.x - p2.x);
     const dy =
       3 * mt * mt * (p1.y - p0.y) +
-      6 * mt * t * (p2.y - p1.y) +
-      3 * t * t * (p3.y - p2.y);
+      6 * mt * localT * (p2.y - p1.y) +
+      3 * localT * localT * (p3.y - p2.y);
     const len = Math.hypot(dx, dy) || 1;
     const tx = dx / len;
     const ty = dy / len;
@@ -532,7 +567,7 @@
       state.ionSpawnTimer = 1.25;
     }
 
-    const tubeHalfWidth = 11;
+    const tubeHalfWidth = state.level.number === 1 ? 11 : 10;
     for (let i = state.ionParticles.length - 1; i >= 0; i--) {
       const ion = state.ionParticles[i];
       ion.t += ion.speed * dt;
@@ -558,8 +593,19 @@
         ion.trail.shift();
       }
 
-      // Collision detection with tube walls
-      if (Math.abs(ion.offset) > tubeHalfWidth) {
+      // Collision detection with tube walls or Level 2 obstacles
+      let hitObstacle = false;
+      for (const obs of state.obstacles) {
+        if (Math.abs(ion.t - obs.t) < 0.025) {
+          const obsOffset = Math.sin(state.time * obs.speed + obs.phase) * obs.amplitude;
+          if (Math.abs(ion.offset - obsOffset) < obs.radius + 3) {
+            hitObstacle = true;
+            break;
+          }
+        }
+      }
+
+      if (Math.abs(ion.offset) > tubeHalfWidth || hitObstacle) {
         state.ionStats.missed++;
         spawnIonFeedback(px, py, false);
         state.ionParticles.splice(i, 1);
@@ -744,11 +790,38 @@
     drawBalcony(false);
     drawBalcony(true);
 
+    // Additional floating observatory platforms in Level 2: Shifting Shadows
+    if (state.level.number === 2) {
+      const platforms = [
+        { x: w * 0.24, y: h * 0.72, pw: 110 },
+        { x: w * 0.76, y: h * 0.72, pw: 110 },
+      ];
+      for (const plat of platforms) {
+        ctx.save();
+        ctx.translate(plat.x, plat.y);
+        ctx.fillStyle = '#0d132e';
+        ctx.strokeStyle = 'rgba(168, 85, 247, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-plat.pw * 0.5, -8, plat.pw, 16, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-plat.pw * 0.4, -8);
+        ctx.lineTo(plat.pw * 0.4, -8);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     ctx.restore();
   }
 
   function renderIonTube() {
-    const { p0, p1, p2, p3 } = getIonTubePoints();
+    const segments = getIonTubeSegments();
 
     ctx.save();
 
@@ -757,41 +830,50 @@
     ctx.lineWidth = 18;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    ctx.moveTo(segments[0].p0.x, segments[0].p0.y);
+    for (const seg of segments) {
+      ctx.bezierCurveTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+    }
     ctx.stroke();
 
     // Inner glowing plasma stream
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+    ctx.strokeStyle = state.level.number === 2 ? 'rgba(168, 85, 247, 0.42)' : 'rgba(34, 211, 238, 0.45)';
     ctx.lineWidth = 7;
-    ctx.shadowColor = '#06b6d4';
+    ctx.shadowColor = state.level.number === 2 ? '#a855f7' : '#06b6d4';
     ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    ctx.moveTo(segments[0].p0.x, segments[0].p0.y);
+    for (const seg of segments) {
+      ctx.bezierCurveTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+    }
     ctx.stroke();
 
-    // Animated ion packets traveling along the bezier curve
+    // Animated ion packets traveling along the full tube
     const packetCount = 5;
     for (let i = 0; i < packetCount; i++) {
-      const t = ((state.time * 0.22 + i / packetCount) % 1);
-      const mt = 1 - t;
-      const x =
-        mt * mt * mt * p0.x +
-        3 * mt * mt * t * p1.x +
-        3 * mt * t * t * p2.x +
-        t * t * t * p3.x;
-      const y =
-        mt * mt * mt * p0.y +
-        3 * mt * mt * t * p1.y +
-        3 * mt * t * t * p2.y +
-        t * t * t * p3.y;
+      const t = (state.time * 0.22 + i / packetCount) % 1;
+      const pos = evalIonTube(t);
 
       ctx.fillStyle = '#e0f2fe';
       ctx.shadowColor = '#38bdf8';
       ctx.shadowBlur = 12;
       ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Render Level 2 shifting shadow obstacles
+    for (const obs of state.obstacles) {
+      const pos = evalIonTube(obs.t);
+      const obsOffset = Math.sin(state.time * obs.speed + obs.phase) * obs.amplitude;
+      const ox = pos.x + pos.nx * obsOffset;
+      const oy = pos.y + pos.ny * obsOffset;
+
+      ctx.fillStyle = '#f43f5e';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(ox, oy, obs.radius, 0, Math.PI * 2);
       ctx.fill();
     }
 
