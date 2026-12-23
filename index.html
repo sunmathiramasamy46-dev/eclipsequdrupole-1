@@ -18,6 +18,35 @@
       <div class="overlay-actions">
         <button id="unlockLevel2Btn" class="btn btn-primary hidden" type="button">Unlock Level 2</button>
         <button id="retryLevelBtn" class="btn btn-secondary" type="button">Replay Level 1</button>
+        <button id="winMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="mainMenuOverlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="overlay-card menu-card">
+      <div class="overlay-badge">G1349</div>
+      <h1 class="overlay-title">Eclipse Quadrupole</h1>
+      <p class="overlay-subtitle">Select a level to begin, or review controls and audio settings.</p>
+      <div id="levelSelectGrid" class="level-grid"></div>
+      <div class="menu-toggles">
+        <button id="toggleSfxBtn" class="btn btn-secondary btn-sm" type="button">SFX: ON</button>
+        <button id="toggleMusicBtn" class="btn btn-secondary btn-sm" type="button">Music: ON</button>
+        <button id="toggleHelpBtn" class="btn btn-secondary btn-sm" type="button">Instructions</button>
+        <button id="toggleCreditsBtn" class="btn btn-secondary btn-sm" type="button">Credits</button>
+      </div>
+      <div id="menuInfoBox" class="overlay-stats hidden"></div>
+    </div>
+  </div>
+
+  <div id="pauseOverlay" class="overlay hidden" role="dialog" aria-modal="true">
+    <div class="overlay-card">
+      <div class="overlay-badge">PAUSED</div>
+      <h1 class="overlay-title">Observatory Paused</h1>
+      <div class="overlay-actions">
+        <button id="resumeBtn" class="btn btn-primary" type="button">Resume</button>
+        <button id="restartPauseBtn" class="btn btn-secondary" type="button">Restart</button>
+        <button id="pauseMenuBtn" class="btn btn-secondary" type="button">Main Menu</button>
       </div>
     </div>
   </div>

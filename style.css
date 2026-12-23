@@ -134,3 +134,66 @@ body {
 .btn-secondary:hover {
   background: rgba(51, 65, 85, 0.9);
 }
+
+.menu-card {
+  max-width: 560px;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.level-btn {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 10px;
+  padding: 10px;
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.level-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #22d3ee;
+}
+
+.level-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.level-btn-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.level-btn-name {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 2px 0 4px;
+}
+
+.level-btn-stars {
+  font-size: 12px;
+  color: #fbbf24;
+  letter-spacing: 2px;
+}
+
+.menu-toggles {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.btn-sm {
+  padding: 8px 12px;
+  font-size: 12px;
+}

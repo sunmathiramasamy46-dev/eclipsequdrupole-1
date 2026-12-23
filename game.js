@@ -11,6 +11,20 @@
   const overlayStats = document.getElementById('overlayStats');
   const unlockLevel2Btn = document.getElementById('unlockLevel2Btn');
   const retryLevelBtn = document.getElementById('retryLevelBtn');
+  const winMenuBtn = document.getElementById('winMenuBtn');
+
+  const mainMenuOverlay = document.getElementById('mainMenuOverlay');
+  const levelSelectGrid = document.getElementById('levelSelectGrid');
+  const toggleSfxBtn = document.getElementById('toggleSfxBtn');
+  const toggleMusicBtn = document.getElementById('toggleMusicBtn');
+  const toggleHelpBtn = document.getElementById('toggleHelpBtn');
+  const toggleCreditsBtn = document.getElementById('toggleCreditsBtn');
+  const menuInfoBox = document.getElementById('menuInfoBox');
+
+  const pauseOverlay = document.getElementById('pauseOverlay');
+  const resumeBtn = document.getElementById('resumeBtn');
+  const restartPauseBtn = document.getElementById('restartPauseBtn');
+  const pauseMenuBtn = document.getElementById('pauseMenuBtn');
 
   // Logical viewport dimensions (CSS pixels)
   const viewport = {
@@ -109,7 +123,7 @@
     level: {
       number: 1,
       name: 'Observatory Awakening',
-      phase: 'playing', // 'playing' | 'won' | 'lost'
+      phase: 'menu', // 'menu' | 'playing' | 'paused' | 'won' | 'lost'
       requiredIons: 8,
       crystalStability: 100,
       elapsedTime: 0,
@@ -262,6 +276,7 @@
     // Always give tactile visual feedback on adjustment
     q.flash = 1.0;
     q.ring = 1.0;
+    playSfx(580, 0.06, 'sine', 0.04);
 
     state.energyPopups.push({
       x: q.x,
@@ -307,6 +322,15 @@
 
     overlayBadge.textContent = `LEVEL ${state.level.number}`;
     if (won) {
+      const starsEarned = rating === 'S' || rating === 'A' ? 3 : rating === 'B' ? 2 : 1;
+      progress.stars[state.level.number] = Math.max(progress.stars[state.level.number] || 0, starsEarned);
+      progress.bestScore[state.level.number] = Math.max(progress.bestScore[state.level.number] || 0, state.level.score);
+      if (state.level.number < 5 && progress.unlockedLevel < state.level.number + 1) {
+        progress.unlockedLevel = state.level.number + 1;
+      }
+      saveProgress();
+      playSfx(660, 0.25, 'triangle', 0.06);
+
       if (state.level.number === 1) {
         state.level.level2Unlocked = true;
         unlockLevel2Btn.textContent = 'Unlock Level 2';
@@ -349,6 +373,7 @@
       `Rating: ${rating}  |  Final Score: ${state.level.score}`;
 
     overlay.classList.remove('hidden');
+    updateMusicState();
   }
 
   function resetLevel(levelNumber = 1) {
@@ -425,7 +450,181 @@
 
   retryLevelBtn.addEventListener('click', () => {
     resetLevel(state.level.number);
+    updateMusicState();
   });
+
+  // Progress & Audio Settings (localStorage)
+  const STORAGE_KEY = 'g1349_progress';
+  const progress = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+      if (saved && typeof saved === 'object') {
+        return {
+          unlockedLevel: saved.unlockedLevel || 1,
+          stars: saved.stars || {},
+          bestScore: saved.bestScore || {},
+          sfx: saved.sfx !== false,
+          music: saved.music !== false,
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { unlockedLevel: 1, stars: {}, bestScore: {}, sfx: true, music: true };
+  })();
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  let musicOsc = null;
+  let musicGain = null;
+  function updateMusicState() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (progress.music && state.level.phase === 'playing') {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        if (!musicOsc) {
+          musicOsc = audioCtx.createOscillator();
+          musicGain = audioCtx.createGain();
+          musicOsc.type = 'sine';
+          musicOsc.frequency.setValueAtTime(110, audioCtx.currentTime);
+          musicGain.gain.setValueAtTime(0.022, audioCtx.currentTime);
+          musicOsc.connect(musicGain);
+          musicGain.connect(audioCtx.destination);
+          musicOsc.start();
+        }
+      } else if (musicOsc) {
+        musicOsc.stop();
+        musicOsc.disconnect();
+        musicOsc = null;
+        musicGain = null;
+      }
+    } catch {
+      // ignore audio errors
+    }
+  }
+
+  function playSfx(freq, duration = 0.1, type = 'sine', vol = 0.05) {
+    if (!progress.sfx) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration + 0.01);
+    } catch {
+      // ignore audio errors
+    }
+  }
+
+  const LEVEL_NAMES = [
+    'Observatory Awakening',
+    'Shifting Shadows',
+    'Ion Storm',
+    'Crystal Balance',
+    'Eclipse Finale',
+  ];
+
+  function renderLevelSelectGrid() {
+    levelSelectGrid.innerHTML = '';
+    for (let i = 1; i <= 5; i++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'level-btn';
+      const unlocked = i <= progress.unlockedLevel;
+      btn.disabled = !unlocked;
+      const starCount = progress.stars[i] || 0;
+      const starsStr = '★'.repeat(starCount) + '☆'.repeat(3 - starCount);
+      btn.innerHTML =
+        `<div class="level-btn-title">LEVEL ${i}${unlocked ? '' : ' (LOCKED)'}</div>` +
+        `<div class="level-btn-name">${LEVEL_NAMES[i - 1]}</div>` +
+        `<div class="level-btn-stars">${starsStr}</div>`;
+      if (unlocked) {
+        btn.addEventListener('click', () => {
+          mainMenuOverlay.classList.add('hidden');
+          resetLevel(i);
+          updateMusicState();
+        });
+      }
+      levelSelectGrid.appendChild(btn);
+    }
+    toggleSfxBtn.textContent = `SFX: ${progress.sfx ? 'ON' : 'OFF'}`;
+    toggleMusicBtn.textContent = `Music: ${progress.music ? 'ON' : 'OFF'}`;
+  }
+
+  function showMainMenu() {
+    state.level.phase = 'menu';
+    overlay.classList.add('hidden');
+    pauseOverlay.classList.add('hidden');
+    mainMenuOverlay.classList.remove('hidden');
+    renderLevelSelectGrid();
+    updateMusicState();
+  }
+
+  toggleSfxBtn.addEventListener('click', () => {
+    progress.sfx = !progress.sfx;
+    saveProgress();
+    renderLevelSelectGrid();
+  });
+
+  toggleMusicBtn.addEventListener('click', () => {
+    progress.music = !progress.music;
+    saveProgress();
+    renderLevelSelectGrid();
+    updateMusicState();
+  });
+
+  toggleHelpBtn.addEventListener('click', () => {
+    menuInfoBox.classList.remove('hidden');
+    menuInfoBox.innerHTML =
+      '<strong>Controls:</strong><br>' +
+      '[1–4] or Click: Select Quadrupole<br>' +
+      '[Q/E] or Click/Right-Click: Align (-/+)<br>' +
+      '[Tab] Flip Config A/B | [Z/X] Switch Speed<br>' +
+      '[A/D] or Arrows: Balance Beam (Level 4)<br>' +
+      '[Esc] or [P]: Pause';
+  });
+
+  toggleCreditsBtn.addEventListener('click', () => {
+    menuInfoBox.classList.remove('hidden');
+    menuInfoBox.innerHTML =
+      '<strong>G1349: Eclipse Quadrupole</strong><br>' +
+      'Built with HTML5 Canvas, CSS3 &amp; Vanilla JS<br>' +
+      'Procedural Web Audio SFX &amp; Ambient Synth';
+  });
+
+  winMenuBtn.addEventListener('click', showMainMenu);
+  pauseMenuBtn.addEventListener('click', showMainMenu);
+  resumeBtn.addEventListener('click', () => {
+    if (state.level.phase === 'paused') {
+      state.level.phase = 'playing';
+      pauseOverlay.classList.add('hidden');
+      updateMusicState();
+    }
+  });
+  restartPauseBtn.addEventListener('click', () => {
+    pauseOverlay.classList.add('hidden');
+    resetLevel(state.level.number);
+    updateMusicState();
+  });
+
+  renderLevelSelectGrid();
 
   function getPenumbraIntensity(x, y) {
     const w = viewport.width;
@@ -616,6 +815,16 @@
         state.alternator.interval = Math.max(1.0, +(state.alternator.interval - 0.5).toFixed(1));
       } else if (code === 'KeyX') {
         state.alternator.interval = Math.min(6.0, +(state.alternator.interval + 0.5).toFixed(1));
+      } else if (code === 'Escape' || code === 'KeyP') {
+        if (state.level.phase === 'playing') {
+          state.level.phase = 'paused';
+          pauseOverlay.classList.remove('hidden');
+          updateMusicState();
+        } else if (state.level.phase === 'paused') {
+          state.level.phase = 'playing';
+          pauseOverlay.classList.add('hidden');
+          updateMusicState();
+        }
       }
     }
     keys.add(code);
